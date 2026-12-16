@@ -1,0 +1,2116 @@
+/* 慢慢说 · 逻辑 */
+
+/* ---------------- 存储（服务端优先，localStorage 兜底） ---------------- */
+let UID = localStorage.getItem('manshuo.uid') || '';
+const LS_KEY = 'manshuo.speaking.v1' + (UID ? '.' + UID : '');
+const LS_TOKEN = 'manshuo.token';
+const DEFAULT_STORE = { answers: {}, done: {}, reports: {} };
+let store = loadStore();
+
+const API = { on: false, token: localStorage.getItem(LS_TOKEN) || '', llm: false, asr: false };
+let ME = null;
+
+/* 每题的历史分数（服务端 reports），用于显示「上次 x.x 分」 */
+const HIST = {};
+
+function loadStore() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return JSON.parse(JSON.stringify(DEFAULT_STORE));
+    const s = JSON.parse(raw);
+    return Object.assign(JSON.parse(JSON.stringify(DEFAULT_STORE)), s);
+  } catch (e) {
+    return JSON.parse(JSON.stringify(DEFAULT_STORE));
+  }
+}
+function saveStore() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(store)); } catch (e) {}
+}
+
+function apiHeaders() {
+  const h = { 'Content-Type': 'application/json' };
+  if (API.token) h['X-Access-Token'] = API.token;
+  if (UID) h['X-User-Id'] = UID;
+  return h;
+}
+
+async function readError(r) {
+  let detail = '';
+  try {
+    const j = await r.json();
+    detail = j.detail || j.message || '';
+  } catch (e) { /* 忽略 */ }
+  const err = new Error(detail || ('HTTP ' + r.status));
+  err.status = r.status;
+  return err;
+}
+
+async function apiGet(path) {
+  const r = await fetch(path, { headers: apiHeaders(), cache: 'no-store' });
+  if (!r.ok) throw await readError(r);
+  return r.json();
+}
+
+async function apiSend(method, path, body, isForm) {
+  const headers = isForm
+    ? Object.assign({}, API.token ? { 'X-Access-Token': API.token } : {}, UID ? { 'X-User-Id': UID } : {})
+    : apiHeaders();
+  const opt = { method, headers };
+  if (body !== undefined) opt.body = isForm ? body : JSON.stringify(body);
+  const r = await fetch(path, opt);
+  if (!r.ok) throw await readError(r);
+  return r.json();
+}
+
+function savedLabel() {
+  return API.on ? '已保存到服务端' : '已保存在此浏览器';
+}
+
+function setSync(text, tone) {
+  const node = document.getElementById('syncState');
+  if (!node) return;
+  node.textContent = text;
+  node.style.color = tone === 'warn' ? '#B4795C' : tone === 'ok' ? '#7C8A66' : '';
+}
+
+/* 启动时把服务端状态灌进内存；没登录就先让用户选人 */
+async function boot() {
+  const w0 = document.getElementById('work');
+  if (w0) w0.innerHTML = '<div class="panel" style="grid-column:1/-1;padding:22px;color:var(--ink-3);font-size:13px">正在连接本机服务…</div>';
+  try {
+    const health = await apiGet('/api/health');
+    API.on = true;
+    API.llm = !!(health.llm && health.llm.enabled);
+    API.asr = !!(health.asr && health.asr.enabled);
+
+    if (!UID) { showLogin(); return; }
+
+    const s = await apiGet('/api/state');
+    ME = s.user || null;
+    paintUserChip();
+    Object.keys(HIST).forEach(k => delete HIST[k]);
+    (s.reports || []).forEach(r => {
+      if (!r || !r.question_id) return;
+      (HIST[r.question_id] = HIST[r.question_id] || []).push(r);
+    });
+    const flat = {};
+    Object.keys(s.answers || {}).forEach(k => { flat[k] = s.answers[k].content; });
+    const pending = Object.keys(store.answers).filter(k => !(k in flat)); // 本地有、服务端没有
+    store.answers = Object.assign({}, store.answers, flat);               // 同名以服务端为准
+    saveStore();
+    pending.forEach(k => pendingAnswers.set(k, store.answers[k]));        // 补传上去
+    if (pending.length) flushAnswers();
+    await loadAI();   // 每个人的 Key 各存各的，以自己那份为准
+    setSync(API.llm ? '✓ 后端已连接 · AI 复盘在线' : '✓ 后端已连接 · 复盘走本地规则（点左下角设置）', 'ok');
+    await loadProfile();
+    if (PROF.exam_date) examDate = PROF.exam_date;
+    await loadBank();
+    render();
+  } catch (e) {
+    if (e && e.status === 401) {
+      UID = '';
+      showLogin();
+      return;
+    }
+    API.on = false;
+    setSync('离线模式 · 数据只存本机浏览器', 'warn');
+    showOfflineBar();
+  }
+}
+
+function showOfflineBar(msg) {
+  let bar = document.getElementById('offlineBar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'offlineBar';
+    bar.className = 'offline-bar';
+    document.body.appendChild(bar);
+  }
+  bar.innerHTML = `<span><b>没连上本机服务</b> · ${esc(msg || '练习记录暂时只存在浏览器里')}；先开「启动网站.bat」，再点重试</span><button id="offlineRetry" type="button">重试</button>`;
+  const b = document.getElementById('offlineRetry');
+  if (b) b.onclick = () => location.reload();
+}
+
+/* ---------------- 用户登录 / 切换 / 注销 ---------------- */
+function paintUserChip() {
+  const name = document.getElementById('userName');
+  const av = document.getElementById('userAvatar');
+  const tname = document.getElementById('topName');
+  const tav = document.getElementById('topAvatar');
+  const label = ME ? ME.name : '未登录';
+  if (name) name.textContent = label;
+  if (av) av.textContent = label.slice(0, 1);
+  if (tname) tname.textContent = label;
+  if (tav) tav.textContent = label.slice(0, 1);
+}
+
+async function showLogin(message) {
+  const card = document.getElementById('loginCard');
+  const wrap = document.getElementById('loginOverlay');
+  if (!card || !wrap) return;
+  wrap.classList.add('show');
+  setSync('还没选用户', 'warn');
+
+  let users = [];
+  try {
+    const d = await apiGet('/api/users');
+    users = d.users || [];
+  } catch (e) {
+    card.innerHTML = `<div class="login-title">连不上后端</div><div class="login-tip">先把「启动网站.bat」的黑窗口开着，再刷新页面。</div>`;
+    return;
+  }
+
+  const fmt = s => (s ? String(s).slice(0, 10) : '还没练过');
+  card.innerHTML = `
+    <div class="login-brand">
+      <div class="login-mark">慢</div>
+      <div>
+        <div class="login-title">慢慢说 · 雅思口语练习</div>
+        <div class="login-sub">选一个名字进去，练习记录各记各的</div>
+      </div>
+    </div>
+    ${message ? `<div class="login-msg">${esc(message)}</div>` : ''}
+    <div class="login-list">
+      ${users.length ? users.map(u => `
+        <div class="login-user" data-id="${u.id}">
+          <div class="login-avatar">${esc(u.name.slice(0, 1))}</div>
+          <div class="login-info">
+            <div class="login-name">${esc(u.name)}${String(u.id) === String(UID) ? '<span class="login-cur">上次在用</span>' : ''}</div>
+            <div class="login-meta">已写 ${u.answered} 题 · 复盘 ${u.reports} 次 · ${fmt(u.last_active)}</div>
+          </div>
+          <button class="login-enter" data-id="${u.id}" type="button">进入</button>
+          <button class="login-del" data-del="${u.id}" type="button" title="注销并删除全部记录">注销</button>
+        </div>`).join('') : '<div class="login-empty">还没有用户，先建一个吧</div>'}
+    </div>
+    <div class="login-new">
+      <input id="newUserName" maxlength="20" placeholder="新用户的名字，比如 小魏">
+      <button class="login-create" id="newUserBtn" type="button">新建用户</button>
+    </div>
+    <div class="login-foot">每人一份独立记录：答案、复盘、自建题库、考试日期都分开。注销会把那个人的东西全部删掉，删了拿不回来。</div>`;
+
+  const enter = id => {
+    UID = String(id);
+    localStorage.setItem('manshuo.uid', UID);
+    location.reload();
+  };
+
+  /* 注销时把这个人留在浏览器里的缓存也清掉，别只是删了数据库 */
+  const purgeLocal = id => {
+    const marks = ['manshuo.speaking.v1.' + id, 'manshuo.profile.' + id];
+    try {
+      Object.keys(localStorage).forEach(k => {
+        if (marks.some(m => k === m || k.startsWith(m + '.'))) localStorage.removeItem(k);
+      });
+      if (String(id) === String(UID)) {
+        localStorage.removeItem('manshuo.uid');
+        localStorage.removeItem('manshuo.guide');
+      }
+    } catch (e) {}
+  };
+
+  card.querySelectorAll('.login-enter, .login-user').forEach(node => {
+    if (node.classList.contains('login-del')) return;
+    node.onclick = (ev) => {
+      ev.stopPropagation();
+      const id = node.dataset.id || node.closest('.login-user')?.dataset.id;
+      if (id) enter(id);
+    };
+  });
+
+  card.querySelectorAll('.login-del').forEach(btn => {
+    btn.onclick = async (ev) => {
+      ev.stopPropagation();
+      const id = btn.dataset.del;
+      if (btn.dataset.confirm !== '1') {
+        btn.dataset.confirm = '1';
+        btn.textContent = '确定删除？';
+        btn.title = '再点一次就删掉这个人的全部记录';
+        setTimeout(() => { if (btn.isConnected) { btn.dataset.confirm = ''; btn.textContent = '注销'; btn.title = '注销并删除全部记录'; } }, 4000);
+        return;
+      }
+      try {
+        await apiSend('DELETE', '/api/users/' + id);
+        purgeLocal(id);
+        if (String(id) === String(UID)) {
+          // 删的是当前用户：清掉身份并整页重来，避免页面里还留着这个人的内容
+          UID = '';
+          localStorage.removeItem('manshuo.uid');
+          location.reload();
+          return;
+        }
+        showLogin('已注销，那个人的记录都删掉了');
+      } catch (e) {
+        btn.textContent = '注销';
+        btn.title = '注销并删除全部记录';
+        btn.dataset.confirm = '';
+        showLogin(e.message);
+      }
+    };
+  });
+
+  const create = async () => {
+    const input = document.getElementById('newUserName');
+    const name = input.value.trim();
+    if (!name) { input.focus(); return; }
+    try {
+      const d = await apiSend('POST', '/api/users', { name });
+      enter(d.user.id);
+    } catch (e) {
+      showLogin(e.message);
+    }
+  };
+  document.getElementById('newUserBtn').onclick = create;
+  document.getElementById('newUserName').onkeydown = (ev) => {
+    if (ev.key === 'Enter') create();
+  };
+}
+
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#userChip') || e.target.closest('#topUser')) showLogin();
+});
+
+/* 写答案：本地立刻生效，服务端 500ms 防抖同步 */
+const pendingAnswers = new Map();
+let syncTimer = null;
+
+function setAnswer(id, i, html) {
+  const key = answerKey(id, i);
+  store.answers[key] = html;
+  saveStore();
+  if (!API.on) return;
+  pendingAnswers.set(key, html);
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(flushAnswers, 500);
+}
+
+async function flushAnswers() {
+  const entries = Array.from(pendingAnswers.entries());
+  pendingAnswers.clear();
+  for (const [key, content] of entries) {
+    try {
+      await apiSend('PUT', '/api/answers/' + encodeURIComponent(key), { content });
+      setSync('✓ 已同步到服务端', 'ok');
+    } catch (e) {
+      setSync('同步失败 · 已存在本机，稍后重试', 'warn');
+    }
+  }
+}
+
+/* ---------------- 导航 ---------------- */
+const NAV = [
+  { id: 'notes', num: '00', title: '口语要点', sub: '练习笔记 · Speaking notes' },
+  { id: 'part1', num: '01', title: 'Part 1', sub: '日常话题 · Short answers' },
+  { id: 'part2', num: '02', title: 'Part 2', sub: '话题陈述 · Your story' },
+  { id: 'part3', num: '03', title: 'Part 3', sub: '深入讨论 · Go deeper' },
+  { id: 'exp',   num: '04', title: '高分表达', sub: '句型收藏 · My expressions' }
+];
+
+const state = {
+  view: 'part1',
+  p1: { topic: 0, qi: 0 },
+  p2: { topic: 0 },
+  p3: { topic: 0, qi: 0 },
+  notesTab: 'part1',
+  search: '',
+  cat: 'all',
+  status: 'all',
+  editing: false
+};
+
+/* 考试日期由用户自己设，存在浏览器里；没设就显示「设置考试日期」 */
+const EXAM_KEY = 'manshuo.examDate';
+let examDate = localStorage.getItem(EXAM_KEY) || '';
+
+/* ---------------- 小工具 ---------------- */
+const $ = (sel, root = document) => root.querySelector(sel);
+const el = (tag, cls, html) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (html != null) n.innerHTML = html;
+  return n;
+};
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const stripTags = (h) => String(h || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ');
+
+function wordCount(text) {
+  const t = stripTags(text).trim();
+  if (!t) return 0;
+  return (t.match(/[A-Za-z][A-Za-z'’-]*/g) || []).length;
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+/* ---------------- 高亮 ---------------- */
+const PHRASES = [
+  'To a large extent', 'as far as I’m concerned', 'as far as I am concerned', 'On balance', 'That said',
+  'the main reason is', 'The flip side', 'looking back', 'Looking back', 'I’m a big fan of', 'I am a big fan of',
+  'quite a lot', 'to be honest', 'To be honest', 'honestly', 'Honestly', 'hands down', 'mainly because',
+  'What I remember', 'in the end', 'In the end', 'these days', 'used to', 'the tricky part', 'The tricky part',
+  'I’d say', 'I’d like to talk about', 'At first', 'at first', 'So yeah', 'So all in all', 'Take', 'Obviously',
+  'Definitely', 'Absolutely', 'It depends', 'I’d rather', 'I tend to',
+  'goes into', 'majoring in', 'a handful of', 'the one', 'worth', 'brilliant',
+  'not really', 'pretty good', 'fairly', 'a bit', 'at least', 'on average'
+];
+
+function highlight(text) {
+  let out = esc(text);
+  const list = PHRASES.slice().sort((a, b) => b.length - a.length);
+  list.forEach(p => {
+    const body = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp('(?<![\\w’\'-])(' + body + ')(?![\\w’\'-])', 'gi');
+    out = out.replace(re, '<mark class="y">$1</mark>');
+  });
+  return out;
+}
+
+/* ---------------- 进度 ---------------- */
+function topicStats(list, isTopicList = true) {
+  let done = 0, total = 0, qDone = 0, qTotal = 0;
+  list.forEach(t => {
+    const qs = t.qs || [];
+    const savedCount = qs.filter((_, i) => hasAnswer(t.id, i)).length;
+    qDone += savedCount; qTotal += qs.length;
+    const finished = qs.length ? savedCount === qs.length : !!store.done[t.id];
+    if (finished) done++;
+    total++;
+  });
+  return { done, total, qDone, qTotal };
+}
+function p2Stats() {
+  const total = PART2.length;
+  let done = 0;
+  PART2.forEach(t => { if (hasAnswer(t.id, 0)) done++; });
+  return { done, total };
+}
+
+function answerKey(id, i) { return id + '#' + i; }
+function hasAnswer(id, i) {
+  const v = store.answers[answerKey(id, i)];
+  return !!v && stripTags(v).trim().length > 8;
+}
+function getAnswer(id, i) { return store.answers[answerKey(id, i)] || ''; }
+
+/* ---------------- 顶部 ---------------- */
+function renderTop() {
+  const d = new Date();
+  const week = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()];
+  $('#dateMain').textContent = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+  $('#dateWeek').textContent = week;
+
+  const badge = $('#examBadge');
+  const ed = PROF.exam_date || examDate || '';
+  badge.style.cursor = 'pointer';
+  badge.onclick = () => openSettings();
+
+  if (!ed) {
+    badge.innerHTML = '<span class="dot"></span>设置考试日期与目标分';
+    return;
+  }
+
+  const exam = new Date(ed + 'T00:00:00');
+  const diff = Math.ceil((exam - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  const today = `${exam.getFullYear()}.${String(exam.getMonth() + 1).padStart(2, '0')}.${String(exam.getDate()).padStart(2, '0')}`;
+  const band = Number(PROF.target_band || 0) > 0 ? Number(PROF.target_band).toFixed(1) : '';
+  const bandTxt = band ? ` · 目标 ${band}` : ' · 还没设目标分';
+  if (diff > 0) badge.innerHTML = `<span class="dot"></span>考试 · ${today} · 还有 <b>${diff}</b> 天${bandTxt}`;
+  else if (diff === 0) badge.innerHTML = `<span class="dot"></span>考试 · ${today} · <b>就是今天</b>${bandTxt}`;
+  else badge.innerHTML = `<span class="dot warn"></span>考试日期 ${today} 已过 ${Math.abs(diff)} 天 · 点这里改`;
+}
+
+function renderNav() {
+  const nav = $('#nav');
+  nav.innerHTML = '';
+  NAV.forEach(n => {
+    const a = el('a', 'nav-item' + (state.view === n.id ? ' active' : ''));
+    a.href = 'javascript:void(0)';
+    a.innerHTML = `<span class="nav-num">${n.num}</span>
+      <span class="nav-txt"><span class="nav-title">${n.title}</span><span class="nav-sub">${n.sub}</span></span>
+      <span class="nav-arrow">↗</span>`;
+    a.onclick = () => { state.view = n.id; state.editing = false; render(); };
+    nav.appendChild(a);
+  });
+}
+
+function renderStats() {
+  const s1 = topicStats(PART1);
+  const s2 = p2Stats();
+  const s3 = topicStats(PART3);
+  const pct = (a, b) => (b ? Math.round(a / b * 100) : 0);
+
+  const box = $('#stats');
+  box.innerHTML = `
+    <div class="stat">
+      <div class="stat-row">
+        <span class="stat-name">Part 1</span>
+        <span class="stat-meta">已练习 <em>${s1.done}</em> / ${s1.total} 组</span>
+      </div>
+      <div class="bar"><i style="width:${pct(s1.done, s1.total)}%"></i></div>
+      <div class="stat-sub">
+        <div class="cell">
+          <div class="k">日常话题</div>
+          <div class="v">${s1.qDone} / ${s1.qTotal} 题</div>
+        </div>
+        <div class="cell">
+          <div class="k">完成主题</div>
+          <div class="v">${s1.done} / ${s1.total} 组</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="stat">
+      <div class="stat-row">
+        <span class="stat-name">Part 2</span>
+        <span class="stat-meta">已练习 <em>${s2.done}</em> / ${s2.total} 组</span>
+      </div>
+      <div class="bar"><i style="width:${pct(s2.done, s2.total)}%"></i></div>
+      <div class="stat-sub">
+        <div class="cell">
+          <div class="k">素材准备</div>
+          <div class="v">${s2.done} / ${s2.total} 篇</div>
+          <div class="bar"><i style="width:${pct(s2.done, s2.total)}%"></i></div>
+        </div>
+        <div class="cell">
+          <div class="k">预测重点</div>
+          <div class="v">${Math.min(s2.done, 6)} / 6 篇</div>
+          <div class="bar"><i style="width:${pct(Math.min(s2.done, 6), 6)}%"></i></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="stat">
+      <div class="stat-row">
+        <span class="stat-name">Part 3</span>
+        <span class="stat-meta">已练习 <em>${s3.done}</em> / ${s3.total} 主题</span>
+      </div>
+      <div class="bar"><i style="width:${pct(s3.done, s3.total)}%"></i></div>
+      <div class="stat-sub">
+        <div class="cell">
+          <div class="k">深入讨论</div>
+          <div class="v">${s3.qDone} / ${s3.qTotal} 题</div>
+        </div>
+        <div class="cell">
+          <div class="k">完成主题</div>
+          <div class="v">${s3.done} / ${s3.total} 主题</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* ---------------- 主渲染 ---------------- */
+function render() {
+  renderNav();
+  renderTop();
+  renderStats();
+  const work = $('#work');
+  work.innerHTML = '';
+  if (state.view === 'notes') work.appendChild(renderNotes());
+  else if (state.view === 'exp') work.appendChild(renderExpressions());
+  else work.appendChild(renderPracticeView());
+}
+
+/* ---------------- 口语要点 ---------------- */
+function renderNotes() {
+  const keys = ['part1', 'part2', 'part3'];
+  const data = NOTES[state.notesTab];
+
+  const wrap = el('div', 'panel');
+  wrap.style.gridColumn = '1 / -1';
+
+  const tabs = el('div', 'notes-tabs');
+  keys.forEach(k => {
+    const t = el('div', 'tab' + (state.notesTab === k ? ' active' : ''), NOTES[k].label);
+    t.onclick = () => { state.notesTab = k; render(); };
+    tabs.appendChild(t);
+  });
+  wrap.appendChild(tabs);
+
+  const body = el('div', 'notes-body');
+  body.innerHTML = `
+    <h2 class="notes-title">${esc(data.title)}</h2>
+    <p class="notes-lead">${esc(data.lead)}</p>
+    <div class="chips">${data.chips.map((c, i) => `<span class="chip${i === 0 ? ' on' : ''}">${esc(c)}</span>`).join('')}</div>
+  `;
+
+  data.blocks.forEach(b => {
+    const blk = el('div', 'block');
+    if (b.h) blk.appendChild(el('h3', null, esc(b.h)));
+    if (b.sub) blk.appendChild(el('h4', null, esc(b.sub)));
+    if (b.note) blk.appendChild(el('p', 'note', esc(b.note)));
+    if (b.table) {
+      const tbl = el('table', 'sheet');
+      tbl.innerHTML = `<thead><tr>${b.table.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+        <tbody>${b.table.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+      blk.appendChild(tbl);
+    }
+    if (b.list) {
+      const dl = el('div', 'deflist');
+      b.list.forEach(([k, v]) => dl.appendChild(el('div', 'def', `<b>${esc(k)}</b><span>${esc(v)}</span>`)));
+      blk.appendChild(dl);
+    }
+    body.appendChild(blk);
+  });
+
+  wrap.appendChild(body);
+  return wrap;
+}
+
+/* ---------------- 高分表达 ---------------- */
+function renderExpressions() {
+  const wrap = el('div', 'panel');
+  wrap.style.gridColumn = '1 / -1';
+  wrap.appendChild(el('div', 'panel-head',
+    `<span class="panel-title">句型收藏</span><span class="panel-hint">${EXPRESSIONS.reduce((n, g) => n + g.items.length, 0)} 条 · 点击可朗读</span>`));
+
+  const body = el('div', 'notes-body');
+  const cols = el('div', 'exp-cols');
+  EXPRESSIONS.forEach(g => {
+    cols.appendChild(el('div', 'exp-item', `<div style="font-family:var(--serif);font-size:12px;color:var(--ink-3);letter-spacing:.14em">${esc(g.name)}</div>`));
+    g.items.forEach(p => {
+      const it = el('div', 'exp-item', `${esc(p)}`);
+      it.onclick = () => speak(p, it);
+      cols.appendChild(it);
+    });
+  });
+  body.appendChild(cols);
+  wrap.appendChild(body);
+  return wrap;
+}
+
+function speak(text, node) {
+  if (!('speechSynthesis' in window)) { toast('当前浏览器不支持朗读'); return; }
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text.replace(/\.\.\./g, ' '));
+  u.lang = 'en-US'; u.rate = .92;
+  node && node.style.setProperty('color', '#7C8A66');
+  u.onend = () => node && node.style.removeProperty('color');
+  window.speechSynthesis.speak(u);
+}
+
+/* ---------------- 练习视图（Part 1 / 2 / 3） ---------------- */
+function currentData() {
+  if (state.view === 'part1') return { list: PART1, st: state.p1, kind: 'p1' };
+  if (state.view === 'part2') return { list: PART2, st: state.p2, kind: 'p2' };
+  return { list: PART3, st: state.p3, kind: 'p3' };
+}
+
+function filteredList(list) {
+  const kw = state.search.trim().toLowerCase();
+  return list.filter(t => {
+    const nameHit = !kw || (t.name + ' ' + (t.en || '')).toLowerCase().includes(kw)
+      || (t.qs || []).some(q => (q.zh + ' ' + q.en).toLowerCase().includes(kw))
+      || (t.cue || '').toLowerCase().includes(kw);
+    if (!nameHit) return false;
+    if (state.status === 'done') {
+      if (t.qs) return t.qs.every((_, i) => hasAnswer(t.id, i));
+      return hasAnswer(t.id, 0);
+    }
+    if (state.status === 'todo') {
+      if (t.qs) return !t.qs.every((_, i) => hasAnswer(t.id, i));
+      return !hasAnswer(t.id, 0);
+    }
+    return true;
+  });
+}
+
+function renderPracticeView() {
+  const { list, st, kind } = currentData();
+  const shown = filteredList(list);
+  const isP2 = kind === 'p2';
+
+  /* --- 左：目录 --- */
+  const left = el('div', 'panel');
+  const qTotal = isP2 ? list.length : list.reduce((n, t) => n + t.qs.length, 0);
+  left.appendChild(el('div', 'panel-head',
+    `<span class="panel-title">${isP2 ? '话题卡片' : '主题目录'}</span>
+     <span class="panel-hint">${list.length} 个主题 · ${qTotal} 题</span>
+     <button class="rand-btn" id="randBtn" type="button" title="随机抽一题开始练">随机一题</button>`));
+  const rb = left.querySelector('#randBtn');
+  if (rb) rb.onclick = () => {
+    if (!list.length) return;
+    const ti = Math.floor(Math.random() * list.length);
+    st.topic = ti;
+    if (!isP2) st.qi = Math.floor(Math.random() * list[ti].qs.length);
+    state.editing = false;
+    render();
+    toast('抽到：' + list[ti].name + (isP2 ? '' : ` · 第 ${st.qi + 1} 题`));
+  };
+
+  const filters = el('div', 'filters');
+  filters.innerHTML = `
+    <label class="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+      <input id="searchInput" placeholder="搜索话题或题目…" value="${esc(state.search)}" />
+      ${state.search ? '<button class="search-clear" id="searchClear" type="button" title="清空搜索">×</button>' : ''}
+    </label>
+    <div class="selects">
+      <select id="catSel">
+        <option value="all">所有类别</option>
+        <option value="p1">Part 1</option>
+        <option value="p2">Part 2</option>
+        <option value="p3">Part 3</option>
+      </select>
+      <select id="statusSel">
+        <option value="all">全部状态</option>
+        <option value="done">已练习</option>
+        <option value="todo">未练习</option>
+      </select>
+    </div>`;
+  left.appendChild(filters);
+
+  const listBox = el('div', 'list');
+  if (!shown.length) {
+    listBox.appendChild(el('div', 'topic', `<span class="topic-sub" style="padding:8px">没有匹配的话题</span>`));
+  }
+  shown.forEach(t => {
+    const idx = list.indexOf(t);
+    const saved = isP2 ? (hasAnswer(t.id, 0) ? 1 : 0) : t.qs.filter((_, i) => hasAnswer(t.id, i)).length;
+    const all = isP2 ? 1 : t.qs.length;
+    const done = saved === all;
+    const part = saved > 0 && !done;
+
+    const row = el('div', 'topic' + (idx === st.topic ? ' active' : ''));
+    row.innerHTML = `
+      <span class="topic-num">${String(idx + 1).padStart(2, '0')}</span>
+      <span class="topic-body">
+        <span class="topic-name">${esc(t.name)}</span>
+        <span class="topic-sub">${saved} / ${all} ${isP2 ? '篇' : '题'}已练习${t.en ? ' · ' + esc(t.en) : ''}</span>
+      </span>
+      <span class="tick ${done ? 'done' : part ? 'part' : ''}">${done ? '✓' : ''}</span>`;
+    row.onclick = () => {
+      st.topic = idx;
+      if (!isP2) st.qi = 0;
+      state.editing = false;
+      render();
+    };
+    listBox.appendChild(row);
+  });
+  left.appendChild(listBox);
+
+  /* --- 右：答题面板 --- */
+  const right = el('div', 'panel');
+  const topic = list[st.topic] || list[0];
+
+  if (isP2) {
+    right.appendChild(renderPart2Panel(topic));
+  } else {
+    right.appendChild(renderQPanel(topic, st));
+  }
+
+  const wrap = el('div', 'work-inner');
+  wrap.style.display = 'contents';
+  const frag = document.createDocumentFragment();
+  frag.appendChild(left);
+  frag.appendChild(right);
+  return frag;
+}
+
+function renderQPanel(topic, st) {
+  const qi = Math.min(st.qi, topic.qs.length - 1);
+  const q = topic.qs[qi];
+  const key = answerKey(topic.id, qi);
+  const saved = hasAnswer(topic.id, qi);
+  const html = getAnswer(topic.id, qi);
+
+  const box = el('div');
+  const past = HIST[key] || [];
+  box.innerHTML = `
+    <div class="answer-head">
+      <div class="answer-title">第 ${qi + 1} 题 · ${saved ? '英文答案' : '参考范文'}
+        <span>${esc(topic.name)}</span>${saved ? '' : '<span class="demo-tag">还没写自己的 · 点「编辑答案」改成你的</span>'}
+        ${past.length ? `<span class="hist-tag">上次 ${past[0].total.toFixed(1)} 分 · 共练 ${past.length} 次</span>` : ''}
+      </div>
+      <div class="answer-tools">
+        <span class="saved-flag" id="savedFlag">${saved ? '✓ ' + savedLabel() : ''}</span>
+        <button class="btn ghost" id="playBtn">▶ 听示范</button>
+        <button class="btn" id="practiceBtn">开始练习</button>
+        <button class="btn primary" id="editBtn">${state.editing ? '完成编辑' : '编辑答案'}</button>
+      </div>
+    </div>
+
+    <div class="answer-body">
+      <p class="q-zh">${esc(q.zh)}</p>
+      <p class="q-en">${esc(q.en)}</p>
+      <div class="answer-text" id="answerText" ${state.editing ? 'contenteditable="true" spellcheck="false"' : ''}></div>
+    </div>
+
+    <div class="logic">
+      <div class="logic-head">
+        <span class="logic-title">答题逻辑</span>
+        <span class="saved-flag">${saved ? '✓ 已保存' : ''}</span>
+      </div>
+      <div class="logic-body">${logicHTML()}</div>
+    </div>
+
+    <div class="answer-foot">
+      <div class="left"><span>${saved ? '自动保存' : (state.editing ? '写完点右上角「完成编辑」' : '下面是范文')}</span><span id="wcLabel">${wordCount(saved ? html : (state.editing ? '' : q.a))} words</span></div>
+      <div>
+        ${saved ? '<button class="btn ghost" id="clearBtn">清空本题</button>' : ''}
+        <button class="btn ghost" id="prevQ" ${qi === 0 ? 'disabled' : ''}>← 上一题</button>
+        <button class="btn ghost" id="nextQ" ${qi === topic.qs.length - 1 ? 'disabled' : ''}>下一题 →</button>
+      </div>
+    </div>`;
+
+  // 内容
+  const at = $('.answer-text', box);
+  if (state.editing) {
+    // 编辑时空白起手：范文只作参照，绝不自动当成用户答案
+    at.innerHTML = saved ? html : '';
+    if (!saved) at.dataset.placeholder = '在这里写下你自己的回答…';
+  } else {
+    at.innerHTML = saved ? html : highlight(q.a).replace(/\n/g, '<br/><br/>');
+  }
+  if (state.editing && !saved) {
+    const ref = el('div');
+    ref.className = 'sample-ref';
+    ref.innerHTML = `<div class="sample-ref-head">参考范文 · 只作参照，不计入你的答案</div>
+      <div class="sample-ref-body">${highlight(q.a).replace(/\n/g, '<br/><br/>')}</div>`;
+    $('.answer-body', box).appendChild(ref);
+  }
+
+  // 工具条（编辑态）
+  if (state.editing) {
+    const tools = el('div');
+    tools.style.cssText = 'display:flex;gap:6px;padding:8px 22px 0;flex-wrap:wrap';
+    tools.innerHTML = `
+      <button class="btn ghost" data-hl="y">黄底 表达</button>
+      <button class="btn ghost" data-hl="g">绿底 语法</button>
+      <button class="btn ghost" data-hl="b">蓝底 词汇</button>
+      <button class="btn ghost" data-hl="none">清除高亮</button>`;
+    box.insertBefore(tools, $('.answer-body', box).nextSibling);
+    tools.querySelectorAll('[data-hl]').forEach(b => {
+      b.onmousedown = (e) => e.preventDefault();
+      b.onclick = () => applyHighlight(b.dataset.hl);
+    });
+  }
+
+  // 事件
+  $('#prevQ', box).onclick = () => { st.qi = qi - 1; state.editing = false; render(); };
+  $('#nextQ', box).onclick = () => { st.qi = qi + 1; state.editing = false; render(); };
+  const clearBtn = $('#clearBtn', box);
+  if (clearBtn) {
+    let armed = false;
+    let timer = null;
+    clearBtn.onclick = () => {
+      if (!armed) {                       // 第一次点：变成确认态，3 秒后自动复原
+        armed = true;
+        clearBtn.textContent = '再点一次，清空';
+        clearBtn.style.color = 'var(--clay)';
+        timer = setTimeout(() => {
+          armed = false;
+          clearBtn.textContent = '清空本题';
+          clearBtn.style.color = '';
+        }, 3000);
+        return;
+      }
+      clearTimeout(timer);
+      delete store.answers[answerKey(topic.id, qi)];
+      saveStore();
+      if (API.on) apiSend('DELETE', '/api/answers/' + encodeURIComponent(answerKey(topic.id, qi))).catch(() => {});
+      toast('已清空，恢复范文');
+      render();
+    };
+  }
+  $('#playBtn', box).onclick = () => speak(stripTags(saved ? html : q.a), null);
+  $('#practiceBtn', box).onclick = () => openPractice({ topic, q, qi, sample: q.a });
+  $('#editBtn', box).onclick = () => {
+    if (state.editing) {
+      // 退出编辑：有内容才落库，空白就当没写过，不拿范文顶替
+      const txt = at ? at.innerHTML : '';
+      if (wordCount(txt) > 0) setAnswer(topic.id, qi, txt);
+      else if (store.answers[answerKey(topic.id, qi)]) {
+        delete store.answers[answerKey(topic.id, qi)];
+        saveStore();
+        if (API.on) apiSend('DELETE', '/api/answers/' + encodeURIComponent(answerKey(topic.id, qi))).catch(() => {});
+      }
+    }
+    state.editing = !state.editing;
+    render();
+    if (state.editing) {
+      const at2 = $('#answerText');
+      at2 && at2.focus();
+    }
+  };
+
+  if (state.editing) {
+    at.addEventListener('input', () => {
+      const wc = wordCount(at.innerHTML);
+      $('#wcLabel', box).textContent = wc + ' words';
+      if (wc > 0) {
+        setAnswer(topic.id, qi, at.innerHTML);
+        $('#savedFlag', box).innerHTML = '✓ ' + savedLabel();
+      }
+    });
+  }
+
+  return box;
+}
+
+function logicHTML() {
+  const segs = state.view === 'part3'
+    ? ['亮观点', '原因', '例子 / 让步', '收回观点']
+    : ['直接回答', '一个具体细节', '一句感受收束'];
+  return segs.map((s, i) => (i ? '<span class="arrow">→</span>' : '') + '<b>' + esc(s) + '</b>').join('');
+}
+
+function applyHighlight(kind) {
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) { toast('先选中一段文字'); return; }
+  const range = sel.getRangeAt(0);
+  const box = $('#answerText');
+  if (!box || !box.contains(range.commonAncestorContainer)) return;
+  const frag = range.extractContents();
+  if (kind === 'none') {
+    range.insertNode(frag);
+  } else {
+    const mark = document.createElement('mark');
+    mark.className = kind;
+    mark.appendChild(frag);
+    range.insertNode(mark);
+  }
+  sel.removeAllRanges();
+  const wc = wordCount(box.innerHTML);
+  $('#wcLabel').textContent = wc + ' words';
+  const { list, st } = currentData();
+  const t = list[st.topic];
+  setAnswer(t.id, st.qi, box.innerHTML);
+}
+
+function renderPart2Panel(topic) {
+  const saved = hasAnswer(topic.id, 0);
+  const html = getAnswer(topic.id, 0);
+
+  const box = el('div');
+  box.innerHTML = `
+    <div class="answer-head">
+      <div class="answer-title">话题卡 · ${saved ? '英文答案' : '参考范文'}<span>${esc(topic.name)}</span>${saved ? '' : '<span class="demo-tag">还没写自己的 · 点「编辑答案」改成你的</span>'}</div>
+      <div class="answer-tools">
+        <span class="saved-flag">${saved ? '✓ ' + savedLabel() : ''}</span>
+        <button class="btn ghost" id="playBtn">▶ 听示范</button>
+        <button class="btn" id="practiceBtn">开始练习</button>
+        <button class="btn primary" id="editBtn">${state.editing ? '完成编辑' : '编辑答案'}</button>
+      </div>
+    </div>
+    <div class="answer-body">
+      <p class="q-zh">${esc(topic.cue)}</p>
+      <p class="q-en">You should say:</p>
+      <div class="chips" style="margin-bottom:18px">
+        ${topic.bullets.map(b => `<span class="chip">${esc(b)}</span>`).join('')}
+      </div>
+      <div class="answer-text" id="answerText" ${state.editing ? 'contenteditable="true" spellcheck="false"' : ''}></div>
+    </div>
+    <div class="answer-foot">
+      <div class="left"><span>${saved ? '自动保存' : '写完点右上角「完成编辑」'}</span><span id="wcLabel">${wordCount(saved ? html : (state.editing ? '' : topic.a))} words</span></div>
+      <div>
+        ${saved ? '<button class="btn ghost" id="clearBtn">清空本题</button>' : ''}
+        建议说满 2 分钟 · 约 150–200 词
+      </div>
+    </div>`;
+
+  const at = $('.answer-text', box);
+  if (state.editing) {
+    at.innerHTML = saved ? html : '';
+    if (!saved) {
+      at.dataset.placeholder = '在这里写下你自己的回答…';
+      const ref = el('div');
+      ref.className = 'sample-ref';
+      ref.innerHTML = `<div class="sample-ref-head">参考范文 · 只作参照，不计入你的答案</div>
+        <div class="sample-ref-body">${highlight(topic.a).replace(/\n/g, '<br/><br/>')}</div>`;
+      $('.answer-body', box).appendChild(ref);
+    }
+  } else at.innerHTML = (saved ? html : highlight(topic.a)).replace(/\n/g, '<br/><br/>');
+
+  $('#playBtn', box).onclick = () => speak(stripTags(saved ? html : topic.a), null);
+  const pc = $('#clearBtn', box);
+  if (pc) {
+    let armed = false, tm = null;
+    pc.onclick = () => {
+      if (!armed) {
+        armed = true; pc.textContent = '再点一次，清空'; pc.style.color = 'var(--clay)';
+        tm = setTimeout(() => { armed = false; pc.textContent = '清空本题'; pc.style.color = ''; }, 3000);
+        return;
+      }
+      clearTimeout(tm);
+      delete store.answers[answerKey(topic.id, 0)];
+      saveStore();
+      if (API.on) apiSend('DELETE', '/api/answers/' + encodeURIComponent(answerKey(topic.id, 0))).catch(() => {});
+      toast('已清空，恢复范文');
+      render();
+    };
+  }
+  $('#practiceBtn', box).onclick = () => openPractice({ topic, q: { zh: topic.cue, en: 'You should say: ' + topic.bullets.join(' / '), a: topic.a }, qi: 0, sample: topic.a, p2: true });
+  $('#editBtn', box).onclick = () => {
+    if (state.editing) {
+      const txt = at ? at.innerHTML : '';
+      if (wordCount(txt) > 0) setAnswer(topic.id, 0, txt);
+      else if (store.answers[answerKey(topic.id, 0)]) {
+        delete store.answers[answerKey(topic.id, 0)];
+        saveStore();
+        if (API.on) apiSend('DELETE', '/api/answers/' + encodeURIComponent(answerKey(topic.id, 0))).catch(() => {});
+      }
+    }
+    state.editing = !state.editing;
+    render();
+  };
+  if (state.editing) {
+    at.addEventListener('input', () => {
+      const wc = wordCount(at.innerHTML);
+      $('#wcLabel', box).textContent = wc + ' words';
+      if (wc > 0) setAnswer(topic.id, 0, at.innerHTML);
+    });
+  }
+  return box;
+}
+
+/* ---------------- 练习浮层 ---------------- */
+let practiceState = null;
+let timerId = null;
+let recorder = null;
+let recPending = null;
+let chunks = [];
+
+function openPractice(ctx) {
+  practiceState = Object.assign({ stage: 'ready', seconds: ctx.p2 ? 120 : 120, prep: 60 }, ctx);
+  renderPracticeModal();
+  $('#overlay').classList.add('show');
+}
+
+function closePractice() {
+  const p = practiceState;
+  const ta = document.getElementById('saidText');
+  if (p && p.stage === 'collect' && ta && ta.value.trim()) {
+    if (!window.confirm('这段还没生成复盘，关掉就没了。确定关掉？')) return;
+  }
+  clearInterval(timerId);
+  stopRecording(true);
+  $('#overlay').classList.remove('show');
+  practiceState = null;
+}
+
+function renderPracticeModal() {
+  const p = practiceState;
+  if (!p) return;
+  const m = $('#modal');
+
+  if (p.stage === 'ready') {
+    m.innerHTML = `
+      <div class="modal-head">
+        <span class="modal-title">练习 · ${p.p2 ? 'Part 2 话题陈述' : 'Part 1 / 3 问答'}</span>
+        <button class="modal-close" id="mClose">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="practice-q">${esc(p.q.zh)}</p>
+        <p class="practice-en">${esc(p.q.en)}</p>
+        <div class="hint-line">建议先默读一遍，${p.p2 ? '准备 1 分钟，陈述 2 分钟' : '准备 15 秒，作答 45 秒'}；录音只存在本机。</div>
+        <div class="rec-row">
+          <button class="btn primary" id="startBtn">开始计时并录音</button>
+          <button class="btn ghost" id="skipBtn">跳过录音，直接复盘</button>
+        </div>
+      </div>`;
+    $('#mClose').onclick = closePractice;
+    $('#startBtn').onclick = () => startPracticeTimer();
+    $('#skipBtn').onclick = () => { p.stage = 'collect'; renderPracticeModal(); };
+    return;
+  }
+
+  if (p.stage === 'running') {
+    m.innerHTML = `
+      <div class="modal-head">
+        <span class="modal-title">${p.phase === 'prep' ? '准备时间' : '作答中'}</span>
+        <button class="modal-close" id="mClose">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="practice-q">${esc(p.q.zh)}</p>
+        <p class="practice-en">${esc(p.q.en)}</p>
+        <div style="margin:26px 0 6px" class="timer" id="timerText">${fmt(p.left)}</div>
+        <div class="timer-label">${p.phase === 'prep' ? 'PREPARATION' : 'SPEAKING'}</div>
+        <div class="rec-row">${p.phase === 'speak' ? '<span class="rec-dot"></span><span style="font-size:11px;color:var(--ink-3)">正在录音</span>' : '<span style="font-size:11px;color:var(--ink-3)">先想一下，准备好就开始，不录准备时间</span>'}</div>
+        <div class="rec-row">
+          ${p.phase === 'prep' ? '<button class="btn" id="beginBtn">准备好了，现在开始</button>' : ''}
+          <button class="btn primary" id="stopBtn">结束并复盘</button>
+        </div>
+      </div>`;
+    $('#mClose').onclick = closePractice;
+    const b = $('#beginBtn');
+    if (b) b.onclick = () => beginSpeaking();
+    $('#stopBtn').onclick = () => { if (p.phase === 'prep') beginSpeaking(); else finishSpeaking(); };
+    return;
+  }
+
+  if (p.stage === 'collect') {
+    m.innerHTML = `
+      <div class="modal-head">
+        <span class="modal-title">复盘 · 先把你说的写下来</span>
+        <button class="modal-close" id="mClose">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="practice-q">${esc(p.q.zh)}</p>
+        <p class="practice-en">${esc(p.q.en)}</p>
+        <p class="hint-line" style="margin-bottom:6px">${API.asr ? '录音会自动转写成文字，检查错词后点「生成复盘」；写多少评多少。' : '回忆刚才的表达，按原话写下来；写多长就评多长，一句话也能评。'}</p>
+        <audio id="saidAudio" controls preload="metadata" style="width:100%;margin:2px 0 8px;${p.audioBlob ? '' : 'display:none'}"></audio>
+        <textarea id="saidText" placeholder="Type what you said..." style="width:100%;min-height:150px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);padding:12px 14px;font-family:Georgia,serif;font-size:14px;line-height:1.9;outline:none;resize:vertical"></textarea>
+        <div class="hint-line" id="asrHint" style="margin-top:8px">${p.audioBlob ? '录音已就绪' : (p.micFailed ? '麦克风没开，这次手写也可以' : '本次没有录音，可直接输入')}</div>
+        <div class="rec-row">
+          <button class="btn primary" id="reportBtn">生成复盘</button>
+          <button class="btn ghost" id="rerecordBtn">重录一遍</button>
+          <button class="btn ghost" id="backBtn">返回</button>
+        </div>
+      </div>`;
+    $('#mClose').onclick = closePractice;
+    $('#backBtn').onclick = () => { p.stage = 'ready'; renderPracticeModal(); };
+    $('#rerecordBtn').onclick = () => {
+      const au = $('#saidAudio');
+      if (au && au.src) { try { URL.revokeObjectURL(au.src); } catch (e) {} }
+      p.audioBlob = null; p.transcript = ''; p.uploaded = false; p.asrBusy = false;
+      p.stage = 'ready'; renderPracticeModal();
+    };
+
+    const ta = $('#saidText');
+    if (p.transcript) ta.value = p.transcript;
+    const au = $('#saidAudio');
+    if (au && p.audioBlob && !au.src) au.src = URL.createObjectURL(p.audioBlob);
+    if (API.on && p.audioBlob && !p.uploaded && !p.asrBusy) runAsr(p);
+
+    $('#reportBtn').onclick = async () => {
+      const typed = ta.value.trim();
+      const savedAns = stripTags(getAnswer(p.topic.id, p.qi));
+      if (!typed && !savedAns) {
+        toast('先把你刚才说的内容写进来，或者先写一份答案');
+        return;
+      }
+      const text = typed || savedAns;
+      p.finalText = text;
+      const btn = $('#reportBtn');
+      btn.disabled = true;
+      btn.textContent = API.on ? '评分中…' : '生成中…';
+      try {
+        if (API.on) {
+          p.report = await apiSend('POST', '/api/review', {
+            question_id: answerKey(p.topic.id, p.qi),
+            transcript: text
+          });
+        } else {
+          p.report = analyze(text, p.sample);
+        }
+      } catch (e) {
+        p.report = analyze(text, p.sample);
+        toast('后端未响应，已切回本地规则评分');
+      }
+      const hk = answerKey(p.topic.id, p.qi);
+      (HIST[hk] = HIST[hk] || []).unshift({
+        question_id: hk,
+        total: p.report.total,
+        created_at: new Date().toISOString()
+      });
+      p.stage = 'report';
+      renderPracticeModal();
+    };
+    return;
+  }
+
+  if (p.stage === 'report') {
+    const r = p.report;
+    m.innerHTML = `
+      <div class="modal-head">
+        <span class="modal-title">AI 复盘 · ${p.p2 ? 'Part 2' : 'Part 1 / 3'}
+          <span style="font-size:10px;color:var(--ink-3);letter-spacing:.04em;margin-left:8px">
+            ${r.engine === 'llm' ? '大模型评分' : '本地规则评分'}
+          </span>
+        </span>
+        <button class="modal-close" id="mClose">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="report-score">
+          <div class="score-big">${r.total.toFixed(1)}<small> / 9</small></div>
+          <div class="score-meta">${r.words} words · ${r.sentences} sentences<br/>平均句长 ${r.avgLen} 词 · 填充词 ${r.fillers} 处</div>
+          <div class="score-target">${PROF.target_band
+            ? (r.total >= PROF.target_band
+              ? `已达到目标 ${Number(PROF.target_band).toFixed(1)} 分`
+              : `目标 ${Number(PROF.target_band).toFixed(1)} 分 · 还差 ${(PROF.target_band - r.total).toFixed(1)}`)
+            : ''}</div>
+        </div>
+        <div class="score-rows">
+          ${r.dims.map(d => `
+            <div class="score-row">
+              <span>${d.name}</span>
+              <span class="bar"><i style="width:${Math.min(100, d.score / 9 * 100)}%"></i></span>
+              <span style="text-align:right;font-family:Georgia,serif">${d.score.toFixed(1)}</span>
+            </div>`).join('')}
+        </div>
+        <div class="report-block">
+          <h4>做得好的地方</h4>
+          <ul>${r.good.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+        </div>
+        <div class="report-block">
+          <h4>下一步改这里</h4>
+          <ul>${r.bad.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+        </div>
+        ${r.rewrite ? `
+        <div class="report-block">
+          <h4>改写成可背版本</h4>
+          <div class="sample-box">${esc(r.rewrite)}</div>
+        </div>` : ''}
+        <div class="report-block">
+          <h4>示范答案</h4>
+          <div class="sample-box">${esc(p.sample)}</div>
+        </div>
+        ${(HIST[answerKey(p.topic.id, p.qi)] || []).length > 1 ? `
+        <div class="report-block">
+          <h4>这道题练过 ${HIST[answerKey(p.topic.id, p.qi)].length} 次</h4>
+          <div class="hint-line">${HIST[answerKey(p.topic.id, p.qi)].slice(0, 6).map((h, i) => `${i === 0 ? '本次' : '第 ' + (HIST[answerKey(p.topic.id, p.qi)].length - i) + ' 次'} ${Number(h.total).toFixed(1)}`).join(' · ')}</div>
+        </div>` : ''}
+        <div class="rec-row">
+          <button class="btn primary" id="againBtn">再练一次</button>
+          <button class="btn ghost" id="saveAnsBtn">存为我的答案</button>
+          <button class="btn ghost" id="copyBtn">复制复盘</button>
+        </div>
+      </div>`;
+    $('#mClose').onclick = closePractice;
+    $('#againBtn').onclick = () => { p.stage = 'ready'; renderPracticeModal(); };
+    $('#saveAnsBtn').onclick = () => {
+      if (!p.finalText) { toast('这次没有文字内容，没法存'); return; }
+      setAnswer(p.topic.id, p.qi, `<p>${esc(p.finalText)}</p>`);
+      toast('已存为这道题的答案');
+      render();
+    };
+    $('#copyBtn').onclick = () => {
+      navigator.clipboard.writeText(r.text).then(() => toast('复盘已复制')).catch(() => toast('复制失败'));
+    };
+    return;
+  }
+}
+
+function fmt(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function startPracticeTimer() {
+  const p = practiceState;
+  p.stage = 'running';
+  p.phase = 'prep';
+  p.left = p.p2 ? 60 : 15;
+  p.recStarted = false;
+  p.audioBlob = null;
+  p.transcript = '';
+  p.uploaded = false;
+  p.micFailed = false;
+  renderPracticeModal();
+
+  clearInterval(timerId);
+  timerId = setInterval(() => {
+    if (!practiceState || practiceState !== p || p.stage !== 'running') return;
+    p.left--;
+    const t = $('#timerText');
+    if (t) t.textContent = fmt(Math.max(0, p.left));
+    if (p.left <= 0) {
+      if (p.phase === 'prep') beginSpeaking();
+      else finishSpeaking();
+    }
+  }, 1000);
+}
+
+/* 准备时间结束（或用户点「准备好了」）：开始录音、进入作答 */
+function beginSpeaking() {
+  const p = practiceState;
+  if (!p || p.stage !== 'running' || p.phase === 'speak') return;
+  p.phase = 'speak';
+  p.left = p.p2 ? 120 : 45;
+  if (!p.recStarted) { p.recStarted = true; startRecording(); }
+  renderPracticeModal();
+}
+
+/* 作答结束：先停录音，拿到音频再进复盘页，顺便自动转写 */
+async function finishSpeaking() {
+  clearInterval(timerId);
+  const p = practiceState;
+  if (!p || p.stage !== 'running') return;
+  p.stage = 'collect';
+  p.asrBusy = true;
+  renderPracticeModal();
+  const hint = document.getElementById('asrHint');
+  if (hint) hint.textContent = p.recStarted ? '正在收录音频…' : '这次没开录音，手写一下也可以';
+
+  const blob = await stopRecording(true);
+  if (practiceState !== p) return;
+  if (blob) { p.audioBlob = blob; p.uploaded = false; }
+  const au = document.getElementById('saidAudio');
+  if (au && p.audioBlob) {
+    au.src = URL.createObjectURL(p.audioBlob);
+    au.style.display = '';
+  }
+  if (!p.audioBlob) {
+    p.asrBusy = false;
+    if (hint) hint.textContent = p.micFailed ? '麦克风没开，这次手写也可以' : '这次没有录到声音，手写一下也可以';
+    return;
+  }
+  if (!API.on) {
+    p.asrBusy = false;
+    if (hint) hint.textContent = '录音已就绪（后端没连上，转写不可用）；听一遍再手写更稳';
+    return;
+  }
+  if (hint) hint.textContent = '录音已就绪，正在识别…';
+  await runAsr(p);
+  p.asrBusy = false;
+}
+
+function startRecording() {
+  if (!navigator.mediaDevices || !window.MediaRecorder) {
+    practiceState && (practiceState.micFailed = true);
+    toast('这个浏览器不支持录音，练习照常计时，答案手动输入即可');
+    return;
+  }
+  navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+    chunks = [];
+    const rec = new MediaRecorder(stream);
+    recorder = rec;
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      const blob = new Blob(chunks, { type: (chunks[0] && chunks[0].type) || 'audio/webm' });
+      if (practiceState && blob.size > 0) {
+        practiceState.audioBlob = blob;
+        practiceState.uploaded = false;
+      }
+      stream.getTracks().forEach(t => t.stop());
+      const done = recPending; recPending = null;
+      if (done) done(blob.size > 0 ? blob : null);
+    };
+    rec.start();
+  }).catch(() => {
+    if (practiceState) practiceState.micFailed = true;
+    toast('麦克风没给权限：练习照常计时，只是不录音（允许后刷新页面即可）');
+  });
+}
+
+/* 停止录音并等音频真正生成，返回 Blob 或 null */
+function stopRecording(silent) {
+  return new Promise(resolve => {
+    const rec = recorder;
+    recorder = null;
+    if (!rec || rec.state === 'inactive') {
+      const cur = practiceState && practiceState.audioBlob;
+      return resolve(cur || null);
+    }
+    recPending = resolve;
+    try { rec.stop(); } catch (e) { recPending = null; resolve(null); }
+    if (!silent) toast('录音已保存在本机');
+    setTimeout(() => {
+      if (recPending === resolve) { recPending = null; resolve(null); }
+    }, 3000);
+  });
+}
+
+/* 上传录音 → 服务端转写 */
+async function runAsr(p) {
+  const hint = document.getElementById('asrHint');
+  if (hint) hint.textContent = '正在上传录音并识别…';
+  const fd = new FormData();
+  fd.append('question_id', answerKey(p.topic.id, p.qi));
+  fd.append('audio', p.audioBlob, 'take.webm');
+  try {
+    const r = await apiSend('POST', '/api/practice', fd, true);
+    p.uploaded = true;
+    p.transcript = r.transcript || '';
+    p.speech = r.speech || null;
+    const ta = document.getElementById('saidText');
+    if (ta && p.transcript) ta.value = p.transcript;
+    if (hint) {
+      const sp = r.speech;
+      const extra = sp ? ` · 语速 ${sp.wpm} 词/分 · 停顿 ${sp.pauses} 次 · ${sp.seconds}s` : '';
+      hint.textContent = p.transcript
+        ? '✓ 已自动转写' + extra + '，改掉个别错词就能复盘'
+        : (r.asr && r.asr.enabled ? '转写失败，请手动补充：' + ((r.asr && r.asr.error) || '') : '录音已存档；未开启语音转写，请手动输入');
+    }
+  } catch (e) {
+    p.uploaded = true;
+    if (hint) hint.textContent = '录音上传失败，请手动输入';
+  }
+}
+
+/* ---------------- 复盘分析 ---------------- */
+function analyze(text, sample) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim();
+  const words = (t.match(/[A-Za-z][A-Za-z'’-]*/g) || []);
+  const n = words.length;
+  const sents = t.split(/(?<=[.!?])\s+/).filter(s => s.trim().length > 2);
+  const avgLen = sents.length ? Math.round(n / sents.length) : n;
+
+  const fillersList = t.match(/\b(um+|uh+|er+|ah+|like|you know|i mean|sort of|kind of|basically|actually)\b/gi) || [];
+  const connectors = (t.match(/\b(however|although|though|because|so that|that said|as far as|on balance|to a large extent|for example|for instance|in other words|the main reason|what's more|meanwhile|whereas)\b/gi) || []);
+  const uniq = new Set(words.map(w => w.toLowerCase())).size;
+  const longWords = words.filter(w => w.length >= 8).length;
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  const fluency = clamp(5.6 + Math.min(n, 160) / 160 * 1.2 - (fillersList.length / Math.max(n, 1)) * 18, 4.5, 8.5)
+    - (n > 0 && n < 25 ? 0.6 : 0);
+  const vocab = clamp(5.8 + (uniq / Math.max(n, 1)) * 2.2 + Math.min(longWords / Math.max(n, 1), .2) * 5, 4.5, 8.8);
+  const grammar = clamp(5.9 + Math.min(connectors.length, 5) * .22 + (avgLen >= 8 && avgLen <= 22 ? .35 : -.15), 4.5, 8.6);
+  const structure = clamp(5.7 + Math.min(connectors.length, 4) * .3 + (n >= 40 && n <= 190 ? .45 : 0) + (/\b(i'd say|as far as i'm concerned|the main reason|on balance|so yeah|all in all)\b/i.test(t) ? .35 : 0), 4.5, 8.8);
+
+  const dims = [
+    { name: '流利度 Fluency', score: +fluency.toFixed(1) },
+    { name: '词汇 Lexical', score: +vocab.toFixed(1) },
+    { name: '语法 Grammar', score: +grammar.toFixed(1) },
+    { name: '结构 Structure', score: +structure.toFixed(1) }
+  ];
+  const total = dims.reduce((a, d) => a + d.score, 0) / dims.length;
+
+  const good = [];
+  if (n >= 40) good.push(`长度合适：${n} 词，已经能撑满作答时间，不会出现冷场。`);
+  if (connectors.length >= 2) good.push(`用了 ${connectors.length} 处逻辑连接（however / because / that said 等），答案有推进感。`);
+  if (avgLen >= 8) good.push(`平均句长 ${avgLen} 词，句子不是“主谓宾”一刀切，有复合句意识。`);
+  if (uniq / Math.max(n, 1) > .55) good.push('用词重复率低，同一个意思换着说法，听起来不背稿。');
+  if (!good.length) good.push('愿意开口就是进步，先把答案写完整，再去抠细节。');
+
+  const bad = [];
+  if (fillersList.length) bad.push(`出现了 ${fillersList.length} 处填充词（um / like / you know），下一轮试着用半秒停顿代替。`);
+  if (connectors.length < 2) bad.push('缺少显性逻辑词，建议至少补一个原因（the main reason is that…）和一个转折（that said…）。');
+  if (n < 40) bad.push(`只有 ${n} 词，回答偏短。补一个具体细节：时间、地点、数字，比形容词有用。`);
+  if (n > 200) bad.push(`写了 ${n} 词，考场上说不完；删掉重复解释，留一个最强的例子即可。`);
+  if (!bad.length) bad.push('细节还可以更具体：把 “a lot of food” 换成 “a bowl of noodles with chili oil”。');
+
+  return {
+    total, words: n, sentences: sents.length, avgLen,
+    fillers: fillersList.length, dims, good: good.slice(0, 3), bad: bad.slice(0, 3),
+    text: `【复盘】${total.toFixed(1)}/9 ｜ ${n} 词 · ${sents.length} 句\n` +
+      dims.map(d => `${d.name}: ${d.score}`).join('  ') + '\n\n改进：\n- ' + bad.join('\n- ')
+  };
+}
+
+/* ---------------- 导出 ---------------- */
+function exportText() {
+  const { list, st, kind } = currentData();
+  let out = '';
+  if (kind === 'p2') {
+    const t = list[st.topic];
+    out = `${t.name}\n${t.cue}\n- ` + t.bullets.join('\n- ') + '\n\n' + t.a;
+  } else {
+    const t = list[st.topic];
+    out = `${t.name} · ${t.en}\n\n` + t.qs.map((q, i) => `${i + 1}. ${q.zh}\n   ${q.en}\n   ${q.a}`).join('\n\n');
+  }
+  const blob = new Blob([out], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `题目文本-${(list[st.topic].name || 'topic')}.txt`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  toast('已导出当前主题题目文本');
+}
+
+/* 导出全部答案：优先走服务端，拿不到就用浏览器里存的 */
+async function exportAllAnswers() {
+  let text = '';
+  if (API.on) {
+    try {
+      const r = await fetch('/api/export/answers', { headers: apiHeaders(), cache: 'no-store' });
+      if (r.ok) text = await r.text();
+    } catch (e) {}
+  }
+  if (!text) {
+    const keys = Object.keys(store.answers || {});
+    if (!keys.length) { toast('还没有保存任何答案'); return; }
+    text = keys.map(k => `### ${k}\n${stripTags(store.answers[k])}\n`).join('\n');
+  }
+  if (!/答案|###/.test(text)) { toast('还没有保存任何答案'); }
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `我的口语答案-${ME ? ME.name + '-' : ''}${new Date().toISOString().slice(0, 10)}.txt`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  toast('已导出全部答案');
+}
+
+/* ---------------- 模型与密钥面板 ---------------- */
+const AIState = { providers: [], current: null };
+
+async function loadAI() {
+  try {
+    const d = await apiGet('/api/ai');
+    AIState.providers = d.providers || [];
+    AIState.current = d.current || null;
+    API.llm = !!(d.current && d.current.ready);
+    paintAIDot();
+    return d;
+  } catch (e) {
+    return null;
+  }
+}
+
+function paintAIDot() {
+  const dot = document.getElementById('aiDot');
+  if (!dot) return;
+  const c = AIState.current;
+  const on = !!(c && c.ready);
+  dot.classList.toggle('on', on);
+  dot.title = c ? (on ? `已接入 ${c.provider_label} · ${c.model}` : '还没有填写密钥') : '';
+}
+
+async function openAI() {
+  if (!API.on) { toast('后端没连上，先启动服务再设置模型'); return; }
+  if (!AIState.providers.length) await loadAI();
+  if (!AIState.current) { toast('拿不到后端配置'); return; }
+  renderAI();
+  document.getElementById('aiOverlay').classList.add('show');
+}
+
+function closeAI() {
+  document.getElementById('aiOverlay').classList.remove('show');
+}
+
+function renderAI() {
+  const c = AIState.current;
+  const box = document.getElementById('aiModal');
+  const opts = AIState.providers.map(p =>
+    `<option value="${p.id}" ${p.id === c.provider ? 'selected' : ''}>${p.label}${p.note ? ' · ' + p.note : ''}</option>`
+  ).join('');
+
+  box.innerHTML = `
+    <div class="modal-head">
+      <span class="modal-title">模型与密钥<span class="ai-badge-cur">${c.ready ? '已接入 ' + c.provider_label : '未接入'}</span></span>
+      <button class="modal-close" id="aiClose">×</button>
+    </div>
+    <div class="ai-body">
+      <p class="ai-lead">这里的模型和 Key 只属于<b>${esc(ME ? ME.name : '当前用户')}</b>，换个人就是另一份，互不影响。保存后立刻生效，不用改文件、不用重启。密钥只存在本机数据库，页面只显示掩码。</p>
+      ${c.has_key ? '' : '<p class="ai-lead" style="color:#8C6A3F">你还没有填 Key：现在复盘走本地规则打分，填上你自己的 Key 就会换成 AI 点评。</p>'}
+
+      <div class="ai-field">
+        <label>模型服务商</label>
+        <select id="aiProvider">${opts}</select>
+      </div>
+
+      <div class="ai-field">
+        <label>API Key ${c.has_key ? `<span class="hint" style="display:inline">（已保存 ${c.key_hint}，留空表示不修改）</span>` : ''}</label>
+        <div class="ai-key-row">
+          <input id="aiKey" type="password" autocomplete="off" placeholder="${c.has_key ? '不填则保留原来的密钥' : 'sk-...'}">
+          <button class="ai-btn" id="aiClearKey" type="button">清空</button>
+        </div>
+      </div>
+
+      <div class="ai-grid2">
+        <div class="ai-field">
+          <label>Base URL</label>
+          <input id="aiBase" value="${c.base_url || ''}" placeholder="https://api.deepseek.com/v1">
+        </div>
+        <div class="ai-field">
+          <label>模型名</label>
+          <input id="aiModel" value="${c.model || ''}" placeholder="deepseek-chat" list="aiModelList">
+          <datalist id="aiModelList">${(c.model_options || []).map(m => `<option value="${m}">`).join('')}</datalist>
+        </div>
+      </div>
+
+      <div class="ai-sep"></div>
+
+      <div class="ai-sec-title">
+        <span>语音转写（可选）</span>
+      </div>
+      <div class="ai-field">
+        <label>转写方式</label>
+        <select id="aiAsrMode">
+          <option value="off" ${c.asr_mode === 'off' ? 'selected' : ''}>关闭（说完自己打字）</option>
+          <option value="local" ${c.asr_mode === 'local' ? 'selected' : ''}>本地离线 · 免费、不要 Key、录音不出本机</option>
+          <option value="cloud" ${c.asr_mode === 'cloud' ? 'selected' : ''}>云端 API（OpenAI 兼容）</option>
+        </select>
+        <div class="hint">本地模式出厂已带好模型（约 145MB），直接在你 CPU 上跑，不要 Key、录音不出本机，还顺带算出语速和停顿。</div>
+      </div>
+      <div id="aiAsrCloud">
+        <div class="ai-grid2">
+          <div class="ai-field">
+            <label>转写接口 Base URL</label>
+            <input id="aiAsrBase" value="${c.asr_base_url || ''}" placeholder="留空则用上面的 Base URL">
+          </div>
+          <div class="ai-field">
+            <label>转写模型</label>
+            <input id="aiAsrModel" value="${c.asr_model || 'whisper-1'}">
+          </div>
+        </div>
+        <div class="ai-field">
+          <label>转写 Key ${c.asr_has_key ? '（已保存，留空表示不修改）' : ''}</label>
+          <input id="aiAsrKey" type="password" autocomplete="off" placeholder="留空则复用上面的 API Key">
+          <div class="hint">DeepSeek / 豆包 / 通义 都没有 OpenAI 兼容的转写接口。要云端就用：硅基流动 <b>https://api.siliconflow.cn/v1</b> + <b>FunAudioLLM/SenseVoiceSmall</b>，或 Groq <b>https://api.groq.com/openai/v1</b> + <b>whisper-large-v3</b>。</div>
+        </div>
+      </div>
+
+      <div class="ai-foot">
+        <button class="ai-btn primary" id="aiSave" type="button">保存</button>
+        <button class="ai-btn" id="aiTest" type="button">测试连接</button>
+        <span class="ai-status" id="aiStatus"></span>
+      </div>
+    </div>`;
+
+  const $ai = id => document.getElementById(id);
+  $ai('aiClose').onclick = closeAI;
+
+  $ai('aiProvider').onchange = (e) => {
+    const p = AIState.providers.find(x => x.id === e.target.value);
+    if (!p) return;
+    $ai('aiBase').value = p.base_url || '';
+    $ai('aiModel').value = p.model || '';
+    setAIStatus(p.note || '', '');
+  };
+
+  const syncAsrCloud = () => {
+    const c2 = document.getElementById('aiAsrCloud');
+    if (c2) c2.style.display = $ai('aiAsrMode').value === 'cloud' ? '' : 'none';
+  };
+  $ai('aiAsrMode').onchange = syncAsrCloud;
+  syncAsrCloud();
+
+  $ai('aiClearKey').onclick = async () => {
+    try {
+      const d = await apiSend('DELETE', '/api/ai/key');
+      AIState.current = d.current;
+      API.llm = !!d.current.ready;
+      paintAIDot();
+      setSync(API.llm ? '✓ 后端已连接 · AI 复盘在线' : '✓ 后端已连接 · 复盘走本地规则', 'ok');
+      renderAI();
+      setAIStatus('密钥已清空', 'ok');
+    } catch (e) {
+      setAIStatus('清空失败：' + e.message, 'err');
+    }
+  };
+
+  $ai('aiSave').onclick = async () => {
+    const mode = $ai('aiAsrMode').value;
+    const body = {
+      provider: $ai('aiProvider').value,
+      base_url: $ai('aiBase').value.trim(),
+      model: $ai('aiModel').value.trim(),
+      asr: {
+        enabled: mode === 'cloud',
+        local: mode === 'local',
+        base_url: $ai('aiAsrBase').value.trim(),
+        model: $ai('aiAsrModel').value.trim()
+      }
+    };
+    const key = $ai('aiKey').value.trim();
+    if (key) body.api_key = key;
+    const asrKey = $ai('aiAsrKey').value.trim();
+    if (asrKey) body.asr.api_key = asrKey;
+
+    setAIStatus('保存中…', '');
+    try {
+      const d = await apiSend('PUT', '/api/ai', body);
+      AIState.current = d.current;
+      API.llm = !!d.current.ready;
+      API.asr = !!d.current.asr_ready;
+      paintAIDot();
+      setSync(API.llm ? '✓ 后端已连接 · AI 复盘在线' : '✓ 后端已连接 · 复盘走本地规则', 'ok');
+      renderAI();
+      const asrMode = AIState.current.asr_mode;
+      const asrTxt = asrMode === 'local' ? '，转写走本地（首次识别会下载模型）'
+        : asrMode === 'cloud' ? '，转写走云端' : '';
+      setAIStatus((API.llm ? '已保存，复盘会走 ' + AIState.current.provider_label : '已保存，但还缺密钥') + asrTxt, 'ok');
+    } catch (e) {
+      setAIStatus('保存失败：' + e.message, 'err');
+    }
+  };
+
+  $ai('aiTest').onclick = async () => {
+    setAIStatus('正在请求模型…', '');
+    try {
+      const d = await apiSend('POST', '/api/ai/test', {});
+      if (d.ok) setAIStatus(`连通 ✓ ${d.model} · ${d.ms}ms · 回复「${d.reply}」`, 'ok');
+      else setAIStatus('失败：' + (d.error || '未知错误'), 'err');
+    } catch (e) {
+      setAIStatus('请求失败：' + e.message, 'err');
+    }
+  };
+}
+
+function setAIStatus(text, tone) {
+  const n = document.getElementById('aiStatus');
+  if (!n) return;
+  n.textContent = text || '';
+  n.className = 'ai-status' + (tone ? ' ' + tone : '');
+}
+
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#aiOpen')) openAI();
+  if (e.target.id === 'aiOverlay') closeAI();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.getElementById('aiOverlay')?.classList.contains('show')) closeAI();
+});
+
+/* ---------------- 我的设置 / 我的题库 ---------------- */
+const PROF = { exam_date: '', target_band: 6.5, daily_goal: 3 };
+const BANK = [];
+
+async function loadProfile() {
+  if (!API.on) {
+    const local = localStorage.getItem('manshuo.profile');
+    if (local) Object.assign(PROF, JSON.parse(local));
+    return;
+  }
+  try {
+    const d = await apiGet('/api/profile');
+    Object.assign(PROF, d.profile || {});
+    localStorage.setItem('manshuo.profile', JSON.stringify(PROF));
+  } catch (e) { /* 忽略，用默认值 */ }
+}
+
+async function loadBank() {
+  if (!API.on) return;
+  try {
+    const d = await apiGet('/api/topics/export?scope=mine');
+    mergeBankTopics(d.topics || []);
+    paintBankDot();
+  } catch (e) { /* 忽略 */ }
+}
+
+function mergeBankTopics(list) {
+  list.forEach(t => {
+    const part = Number(t.part);
+    const arr = part === 1 ? PART1 : part === 2 ? PART2 : PART3;
+    if (!arr || arr.some(x => x.id === t._id)) return;
+    const topic = { id: t._id, name: t.name, en: t.en || '', custom: true };
+    if (part === 2) {
+      topic.cue = t.cue || t.name;
+      topic.bullets = t.bullets || [];
+      topic.a = t.sample || '';
+      topic.qs = [{ zh: topic.cue, en: 'You should say: ' + topic.bullets.join(' / '), a: topic.a }];
+    } else {
+      topic.qs = (t.questions || []).map(q => ({ zh: q.zh, en: q.en || '', a: q.sample || '' }));
+    }
+    arr.push(topic);
+    BANK.push(topic);
+  });
+}
+
+function paintBankDot() {
+  const dot = document.getElementById('bankDot');
+  if (dot) dot.classList.toggle('on', BANK.length > 0);
+}
+
+function openSettings() {
+  renderSettings();
+  document.getElementById('setOverlay').classList.add('show');
+}
+function closeSettings() {
+  document.getElementById('setOverlay').classList.remove('show');
+}
+
+function todayCount() {
+  const d = new Date();
+  const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  let n = 0;
+  Object.values(HIST).forEach(arr => arr.forEach(r => {
+    if (r.created_at && String(r.created_at).slice(0, 10) === key) n++;
+  }));
+  return n;
+}
+
+function renderSettings() {
+  const box = document.getElementById('setModal');
+  const bands = [5, 5.5, 6, 6.5, 7, 7.5, 8];
+  const goals = [1, 2, 3, 5, 8, 10];
+  box.innerHTML = `
+    <div class="modal-head">
+      <span class="modal-title">我的设置<span class="ai-badge-cur">${PROF.exam_date ? '距考试 ' + examDaysLeft() + ' 天' : '还没设考试日期'}</span></span>
+      <button class="modal-close" id="setClose">×</button>
+    </div>
+    <div class="ai-body">
+      <p class="ai-lead">这些只影响你自己的显示：称呼、考试倒计时、目标分数、每天想练几题。数据都在本机。</p>
+
+      <div class="ai-grid2">
+        <div class="ai-field">
+          <label>我的称呼</label>
+          <input id="setName" type="text" maxlength="20" value="${esc(ME ? ME.name : '')}" placeholder="比如 小魏">
+        </div>
+        <div class="ai-field">
+          <label>考试日期</label>
+          <input id="setExam" type="date" value="${PROF.exam_date || ''}">
+        </div>
+        <div class="ai-field">
+          <label>目标分数</label>
+          <select id="setBand">${bands.map(b => `<option value="${b}" ${Number(PROF.target_band) === b ? 'selected' : ''}>${b.toFixed(1)}</option>`).join('')}</select>
+        </div>
+        <div class="ai-field">
+          <label>每天目标（题）</label>
+          <select id="setGoal">${goals.map(g => `<option value="${g}" ${Number(PROF.daily_goal) === g ? 'selected' : ''}>${g} 题</option>`).join('')}</select>
+        </div>
+      </div>
+
+      <div class="hint">改名只改显示名字，练习记录跟着人走；换人点左下角名字。</div>
+
+      <div class="hint" style="margin-top:4px">今天已经练了 ${todayCount()} 题${PROF.daily_goal ? ' / 目标 ' + PROF.daily_goal + ' 题' : ''}${PROF.daily_goal && todayCount() >= PROF.daily_goal ? ' · 今日目标达成 ✓' : ''}。</div>
+
+      <div class="ai-sep"></div>
+      <div class="ai-sec-title"><span>我的数据</span></div>
+      <div class="ai-foot" style="margin-top:0">
+        <button class="ai-btn" id="backupBtn" type="button">导出我的数据（JSON）</button>
+        <button class="ai-btn" id="restoreBtn" type="button">从备份恢复</button>
+        <input type="file" id="restoreFile" accept=".json" style="display:none">
+      </div>
+      <div class="hint">导出的是答案 + 复盘记录 + 设置，换电脑或重装后能恢复。录音文件不包含在内。</div>
+
+      <div class="ai-foot" style="margin-top:18px">
+        <button class="ai-btn primary" id="setSave" type="button">保存设置</button>
+        <span class="ai-status" id="setStatus"></span>
+      </div>
+    </div>`;
+
+  const $s = id => document.getElementById(id);
+  $s('setClose').onclick = closeSettings;
+
+  const status = (t, tone) => {
+    const n = $s('setStatus');
+    n.textContent = t || '';
+    n.className = 'ai-status' + (tone ? ' ' + tone : '');
+  };
+
+  $s('setSave').onclick = async () => {
+    const wantName = ($s('setName').value || '').trim();
+    const patch = {
+      exam_date: $s('setExam').value,
+      target_band: Number($s('setBand').value),
+      daily_goal: Number($s('setGoal').value)
+    };
+    status('保存中…', '');
+    try {
+      if (API.on) {
+        if (wantName && (!ME || wantName !== ME.name)) {
+          const r = await apiSend('PATCH', '/api/users/' + (ME ? ME.id : UID), { name: wantName });
+          ME = Object.assign({}, ME || {}, r.user || { name: wantName });
+          paintUserChip();
+        } else if (!wantName) {
+          status('名字不能为空', 'err');
+          return;
+        }
+        const d = await apiSend('PUT', '/api/profile', patch);
+        Object.assign(PROF, d.profile || {});
+      } else {
+        Object.assign(PROF, patch);
+      }
+      localStorage.setItem('manshuo.profile', JSON.stringify(PROF));
+      examDate = PROF.exam_date || '';
+      localStorage.setItem(EXAM_KEY, examDate);
+      renderTop();
+      renderSettings();
+      status('已保存', 'ok');
+    } catch (e) {
+      status('保存失败：' + e.message, 'err');
+    }
+  };
+
+  $s('backupBtn').onclick = async () => {
+    try {
+      const d = API.on ? await apiGet('/api/backup') : { answers: store.answers, profile: PROF };
+      d.owner = ME ? ME.name : '';
+      downloadJSON(d, `慢慢说-备份-${ME ? ME.name + '-' : ''}${new Date().toISOString().slice(0, 10)}.json`);
+      status('已导出备份（含历史复盘）', 'ok');
+    } catch (e) { status('导出失败：' + e.message, 'err'); }
+  };
+
+  $s('restoreBtn').onclick = () => $s('restoreFile').click();
+  $s('restoreFile').onchange = async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      if (!API.on) { status('后端没连上，先启动服务', 'err'); return; }
+      if (data.user && ME && data.user.id && data.user.id !== ME.id) {
+        const okGo = window.confirm(`这份备份是「${data.user.name}」的，确定恢复到当前用户「${ME.name}」吗？两份记录会合在一起。`);
+        if (!okGo) { ev.target.value = ''; return; }
+      }
+      const r = await apiSend('POST', '/api/restore', {
+        answers: data.answers || {},
+        profile: data.profile || null,
+        reports: data.reports || []
+      });
+      status(`恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘`, 'ok');
+      const s = await apiGet('/api/state');
+      const flat = {};
+      Object.keys(s.answers || {}).forEach(k => { flat[k] = s.answers[k].content; });
+      store.answers = Object.assign({}, store.answers, flat);
+      saveStore();
+      Object.keys(HIST).forEach(k => delete HIST[k]);
+      (s.reports || []).forEach(rr => {
+        if (!rr || !rr.question_id) return;
+        (HIST[rr.question_id] = HIST[rr.question_id] || []).push(rr);
+      });
+      await loadProfile();
+      render();
+      renderSettings();
+      document.getElementById('setStatus').textContent = `恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘`;
+    } catch (e) { status('恢复失败：' + e.message, 'err'); }
+    ev.target.value = '';
+  };
+
+  if (!API.on) status('后端没连上，设置只存在这台浏览器', '');
+}
+
+function examDaysLeft() {
+  if (!PROF.exam_date) return '—';
+  const exam = new Date(PROF.exam_date + 'T00:00:00');
+  const d = new Date();
+  const diff = Math.ceil((exam - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  return diff;
+}
+
+function downloadJSON(obj, name) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
+
+function openBank() {
+  if (!API.on) { toast('后端没连上，导入题库要先启动服务'); return; }
+  renderBank();
+  document.getElementById('bankOverlay').classList.add('show');
+}
+function closeBank() {
+  document.getElementById('bankOverlay').classList.remove('show');
+}
+
+/* 窄屏抽屉：侧栏隐藏后，题库 / 设置 / 模型 / 换人都在这里 */
+function openMenu() {
+  const card = document.getElementById('menuCard');
+  card.innerHTML = `
+    <div class="modal-head">
+      <span class="modal-title">菜单<span class="ai-badge-cur">${esc(ME ? ME.name : '未登录')}</span></span>
+      <button class="modal-close" id="menuClose">×</button>
+    </div>
+    <div class="menu-list">
+      <button class="menu-item" data-act="bank" type="button">我的题库<span>导入 / 导出 / 删除</span></button>
+      <button class="menu-item" data-act="set" type="button">我的设置<span>考试日期 · 目标分</span></button>
+      <button class="menu-item" data-act="ai" type="button">模型与密钥<span>${API.llm ? '已接入' : '还没填 Key'}</span></button>
+      <button class="menu-item" data-act="user" type="button">切换 / 新建用户<span>各记各的</span></button>
+      <button class="menu-item" data-act="export" type="button">导出全部答案<span>.txt</span></button>
+    </div>`;
+  document.getElementById('menuOverlay').classList.add('show');
+  document.getElementById('menuClose').onclick = closeMenu;
+  card.querySelectorAll('[data-act]').forEach(b => {
+    b.onclick = () => {
+      const act = b.dataset.act;
+      closeMenu();
+      if (act === 'bank') openBank();
+      if (act === 'set') openSettings();
+      if (act === 'ai') openAI();
+      if (act === 'user') showLogin();
+      if (act === 'export') exportAllAnswers();
+    };
+  });
+}
+function closeMenu() {
+  document.getElementById('menuOverlay').classList.remove('show');
+}
+
+function renderBank() {
+  const box = document.getElementById('bankModal');
+  const mine = BANK.length;
+  box.innerHTML = `
+    <div class="modal-head">
+      <span class="modal-title">我的题库<span class="ai-badge-cur">${mine} 个自建主题</span></span>
+      <button class="modal-close" id="bkClose">×</button>
+    </div>
+    <div class="ai-body">
+      <p class="ai-lead">把你自己整理的题放进来，就会出现在左边对应 Part 的话题列表里，和内置题一样能练、能复盘、能导出。</p>
+
+      <div class="ai-foot" style="margin-top:0">
+        <button class="ai-btn" id="bkTpl" type="button">下载模板</button>
+        <button class="ai-btn" id="bkExport" type="button">导出我的题库</button>
+        <button class="ai-btn" id="bkFile" type="button">选文件导入</button>
+        <input type="file" id="bkFileInput" accept=".json" style="display:none">
+        <span class="ai-status" id="bkStatus"></span>
+      </div>
+
+      <div class="ai-field" style="margin-top:14px">
+        <label>或者直接粘贴 JSON（格式见模板）</label>
+        <textarea id="bkText" spellcheck="false" placeholder='{"topics":[{"part":1,"name":"我的专业","questions":[{"zh":"你为什么选这个专业？","sample":"I chose it because ..."}]}]}' style="width:100%;min-height:130px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);padding:10px 12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.7;outline:none;resize:vertical"></textarea>
+      </div>
+      <div class="ai-foot" style="margin-top:8px">
+        <button class="ai-btn primary" id="bkImport" type="button">导入</button>
+        <span class="hint" style="margin:0">part 1/3 用 questions，part 2 用 cue + bullets；最多一次 100 个主题。</span>
+      </div>
+
+      <div class="ai-sep"></div>
+      <div class="ai-sec-title"><span>我导入的主题</span></div>
+      <div id="bkList" style="max-height:220px;overflow:auto">
+        ${mine ? BANK.map(t => `
+          <div class="bk-row">
+            <span class="bk-part">Part ${t.id.startsWith('c2') ? 2 : t.id.startsWith('c3') ? 3 : 1}</span>
+            <span class="bk-name">${esc(t.name)}</span>
+            <span class="bk-count">${(t.qs || []).length} 题</span>
+            <button class="ai-btn bk-del" data-id="${t.id}" type="button">删除</button>
+          </div>`).join('') : '<div class="hint">还没有导入过，内置的 89 道题不受影响。</div>'}
+      </div>
+    </div>`;
+
+  const $b = id => document.getElementById(id);
+  const status = (t, tone) => {
+    const n = $b('bkStatus');
+    n.textContent = t || '';
+    n.className = 'ai-status' + (tone ? ' ' + tone : '');
+  };
+  $b('bkClose').onclick = closeBank;
+
+  $b('bkTpl').onclick = async () => {
+    try {
+      const d = await apiGet('/api/topics/template');
+      downloadJSON(d, '慢慢说-题库模板.json');
+      status('模板已下载', 'ok');
+    } catch (e) { status('下载失败：' + e.message, 'err'); }
+  };
+
+  $b('bkExport').onclick = async () => {
+    try {
+      const d = await apiGet('/api/topics/export?scope=mine');
+      if (!d.topics || !d.topics.length) { status('还没导入过题库', ''); return; }
+      downloadJSON(d, '慢慢说-我的题库.json');
+      status('已导出', 'ok');
+    } catch (e) { status('导出失败：' + e.message, 'err'); }
+  };
+
+  $b('bkFile').onclick = () => $b('bkFileInput').click();
+  $b('bkFileInput').onchange = async (ev) => {
+    const f = ev.target.files && ev.target.files[0];
+    if (!f) return;
+    $b('bkText').value = await f.text();
+    ev.target.value = '';
+    status('文件已读取，点「导入」确认', '');
+  };
+
+  $b('bkImport').onclick = async () => {
+    let data;
+    const raw = $b('bkText').value.trim();
+    if (!raw) { status('先把 JSON 贴进来', 'err'); return; }
+    try {
+      data = JSON.parse(raw);
+    } catch (e) {
+      status('JSON 格式不对：' + e.message.slice(0, 60), 'err');
+      return;
+    }
+    const topics = Array.isArray(data) ? data : (data.topics || []);
+    if (!topics.length) { status('里面没有 topics 数组', 'err'); return; }
+    status('导入中…', '');
+    try {
+      const r = await apiSend('POST', '/api/topics/import', { topics });
+      mergeBankTopics(topics.map((t, i) => ({
+        _id: (r.imported[i] || {}).id,
+        part: t.part,
+        name: (r.imported[i] || {}).name || t.name,
+        en: t.en,
+        cue: t.cue,
+        bullets: t.bullets,
+        sample: t.sample,
+        questions: t.questions || t.qs || []
+      })));
+      paintBankDot();
+      renderBank();
+      render();
+      status(`导入成功：${r.count} 个主题`, 'ok');
+    } catch (e) {
+      status('导入失败：' + e.message, 'err');
+    }
+  };
+
+  box.querySelectorAll('.bk-del').forEach(btn => {
+    btn.onclick = async () => {
+      const id = btn.dataset.id;
+      if (btn.dataset.confirm !== '1') {
+        btn.dataset.confirm = '1';
+        btn.textContent = '确定删除？';
+        setTimeout(() => { if (btn.isConnected) { btn.dataset.confirm = ''; btn.textContent = '删除'; } }, 3000);
+        return;
+      }
+      try {
+        await apiSend('DELETE', '/api/topics/' + encodeURIComponent(id));
+        const arrs = [PART1, PART2, PART3];
+        arrs.forEach(arr => {
+          for (let i = arr.length - 1; i >= 0; i--) if (arr[i].id === id) arr.splice(i, 1);
+        });
+        for (let i = BANK.length - 1; i >= 0; i--) if (BANK[i].id === id) BANK.splice(i, 1);
+        Object.keys(HIST).forEach(k => { if (k.startsWith(id + '#')) delete HIST[k]; });
+        if (store.answers) {
+          Object.keys(store.answers).forEach(k => { if (k.startsWith(id + '#')) delete store.answers[k]; });
+          saveStore();
+        }
+        paintBankDot();
+        renderBank();
+        render();
+      } catch (e) { status('删除失败：' + e.message, 'err'); }
+    };
+  });
+
+  if (!BANK.length) paintBankDot();
+}
+
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#setOpen')) openSettings();
+  if (e.target.closest('#bankOpen')) openBank();
+  if (e.target.closest('#topMenu')) openMenu();
+  if (e.target.id === 'setOverlay') closeSettings();
+  if (e.target.id === 'bankOverlay') closeBank();
+  if (e.target.id === 'menuOverlay') closeMenu();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (document.getElementById('setOverlay')?.classList.contains('show')) closeSettings();
+  if (document.getElementById('bankOverlay')?.classList.contains('show')) closeBank();
+  if (document.getElementById('menuOverlay')?.classList.contains('show')) closeMenu();
+});
+
+/* ---------------- 绑定 ---------------- */
+document.addEventListener('click', (e) => {
+  const ex = e.target.closest('#exportBtn');
+  if (ex) exportText();
+  const exAll = e.target.closest('#exportAllBtn');
+  if (exAll) exportAllAnswers();
+  if (e.target.closest('#searchClear')) {
+    state.search = '';
+    render();
+    const inp = $('#searchInput');
+    if (inp) inp.focus();
+  }
+  if (e.target.closest('#guideClose')) {
+    document.getElementById('guide').classList.add('hide');
+    localStorage.setItem('manshuo.guide', '1');
+  }
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'searchInput') {
+    state.search = e.target.value;
+    const pos = e.target.selectionStart;
+    render();
+    const inp = $('#searchInput');
+    if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
+  }
+});
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'statusSel') { state.status = e.target.value; render(); }
+  if (e.target.id === 'catSel' && e.target.value !== 'all') {
+    state.view = e.target.value;
+    render();
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closePractice();
+});
+
+/* ---------------- 启动 ---------------- */
+(async function start() {
+  render();
+  await boot();
+  render();
+  if (localStorage.getItem('manshuo.guide') === '1') {
+    const g = document.getElementById('guide');
+    if (g) g.classList.add('hide');
+  }
+  if (location.hash === '#set') openSettings();
+  if (location.hash === '#bank') openBank();
+  if (API.on && !API.llm) console.info('[慢慢说] 后端已连接，但还没填 API Key，复盘使用本地规则引擎');
+})();
+

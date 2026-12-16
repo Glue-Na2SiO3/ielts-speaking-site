@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>慢慢说 · 雅思口语练习</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%23F6F2E5%27/%3E%3Ctext x=%2732%27 y=%2744%27 font-size=%2736%27 text-anchor=%27middle%27 font-family=%27serif%27 fill=%27%235B5A46%27%3E慢%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="styles.css?v=16" />
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h6A2.5 2.5 0 0 1 15 6.5v6a2.5 2.5 0 0 1-2.5 2.5H8l-4 3.5z"/>
+          <path d="M18 8.5h.5A2.5 2.5 0 0 1 21 11v4.5a2.5 2.5 0 0 1-2.5 2.5H18"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-name">慢慢说</div>
+        <div class="brand-sub">Your Speaking Corner</div>
+      </div>
+    </div>
+
+    <div class="side-label">我的口语练习</div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot">
+      <div class="side-user" id="userChip" title="切换用户">
+        <span class="side-user-avatar" id="userAvatar">·</span>
+        <span class="side-user-name" id="userName">未登录</span>
+        <span class="side-user-switch">切换</span>
+      </div>
+      <button class="side-ai" id="bankOpen" type="button">
+        <span class="side-ai-dot" id="bankDot"></span>
+        <span>我的题库</span>
+      </button>
+      <button class="side-ai" id="setOpen" type="button">
+        <span class="side-ai-dot" id="setDot"></span>
+        <span>我的设置</span>
+      </button>
+      <button class="side-ai" id="aiOpen" type="button">
+        <span class="side-ai-dot" id="aiDot"></span>
+        <span>模型与密钥</span>
+      </button>
+      <div class="quote">A little practice<br/>goes a long way.</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div class="date">
+        <span class="date-main" id="dateMain">—</span>
+        <span class="date-week" id="dateWeek"></span>
+      </div>
+      <div class="badge" id="examBadge"></div>
+      <button class="top-menu" id="topMenu" type="button" aria-label="打开菜单">☰ 菜单</button>
+      <button class="top-user" id="topUser" type="button" title="切换用户">
+        <span class="top-user-avatar" id="topAvatar">·</span>
+        <span id="topName">未登录</span>
+        <span class="top-user-switch">切换</span>
+      </button>
+    </div>
+
+    <div class="guide" id="guide">
+      <div class="guide-text">
+        <b>第一次用？三步就够。</b>
+        ① 选左边的话题 → ② 点「开始练习」按真实考试计时说一遍 → ③ 把说的写下来（装好语音模型会自动转）→ 点「生成复盘」看分数和改法。
+        答案会自动保存，左下角可以接 DeepSeek 让点评更像真人。
+      </div>
+      <button class="guide-x" id="guideClose" type="button">知道了</button>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <section class="work" id="work"></section>
+
+    <div class="statusbar">
+      <div class="export" id="exportBtn">↑ 导出当前话题</div>
+      <div class="export" id="exportAllBtn">↓ 导出全部答案</div>
+      <div id="syncState">检测后端…</div>
+      <div>本机版 · 数据只存在这台电脑</div>
+    </div>
+  </main>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="modal" id="modal"></div>
+</div>
+<div class="overlay" id="aiOverlay">
+  <div class="modal ai-modal" id="aiModal"></div>
+</div>
+<div class="overlay" id="setOverlay">
+  <div class="modal ai-modal" id="setModal"></div>
+</div>
+<div class="overlay" id="bankOverlay">
+  <div class="modal ai-modal" id="bankModal"></div>
+</div>
+<div class="overlay" id="menuOverlay"><div class="modal menu-modal" id="menuCard"></div></div>
+<div class="overlay" id="loginOverlay">
+  <div class="login-card" id="loginCard"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="data.js"></script>
+<script src="app.js?v=16"></script>
+</body>
+</html>
+
+
+
+
+
+
+

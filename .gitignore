@@ -1,0 +1,22 @@
+# 运行环境与依赖
+.venv/
+node_modules/
+__pycache__/
+*.pyc
+
+# 本地配置与密钥
+.env
+
+# 本地数据（数据库、备份、录音、模型、日志）
+data/app.db*
+data/audio/*
+data/backups/*
+data/models/*
+data/*.log
+*.log
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

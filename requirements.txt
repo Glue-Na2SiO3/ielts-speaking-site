@@ -1,0 +1,9 @@
+# 后端依赖
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+
+# 本地语音转写（不联网、不要 Key）
+# 如果只想用文字打分、不装这块，可以注释掉下面两行，启动会快很多。
+faster-whisper>=1.1
+av==12.3.0
