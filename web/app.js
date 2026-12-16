@@ -27,6 +27,37 @@ function saveStore() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(store)); } catch (e) {}
 }
 
+/* 按用户隔离的本地缓存 key：待同步答案 / 设置 / 考试日期 */
+function scopedKey(base) { return base + (UID ? '.' + UID : ''); }
+function pendingKey() { return scopedKey('manshuo.pending.v1'); }
+function profileKey() { return scopedKey('manshuo.profile'); }
+function examKey() { return scopedKey('manshuo.examDate'); }
+
+/* 待同步队列：key -> 最新 HTML。只同步真正离线/失败过的答案，
+   避免"删库重来"后被浏览器里的旧缓存又把答案悄悄灌回去。 */
+function loadPending() {
+  try {
+    const raw = localStorage.getItem(pendingKey());
+    const obj = raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === 'object' ? obj : {};
+  } catch (e) { return {}; }
+}
+function savePendingMap(map) {
+  try {
+    if (Object.keys(map).length) localStorage.setItem(pendingKey(), JSON.stringify(map));
+    else localStorage.removeItem(pendingKey());
+  } catch (e) {}
+}
+function markPending(key, content) {
+  const map = loadPending();
+  map[key] = content;
+  savePendingMap(map);
+}
+function unmarkPending(key) {
+  const map = loadPending();
+  if (key in map) { delete map[key]; savePendingMap(map); }
+}
+
 function apiHeaders() {
   const h = { 'Content-Type': 'application/json' };
   if (API.token) h['X-Access-Token'] = API.token;
@@ -95,11 +126,17 @@ async function boot() {
     });
     const flat = {};
     Object.keys(s.answers || {}).forEach(k => { flat[k] = s.answers[k].content; });
-    const pending = Object.keys(store.answers).filter(k => !(k in flat)); // 本地有、服务端没有
-    store.answers = Object.assign({}, store.answers, flat);               // 同名以服务端为准
+    /* 只合并真正待同步的本地修改；服务端没有、也不在待同步队列里的旧缓存直接丢弃 */
+    const pendingMap = loadPending();
+    Object.keys(pendingMap).forEach(k => {
+      if (typeof pendingMap[k] === 'string') pendingAnswers.set(k, pendingMap[k]);
+    });
+    store.answers = Object.assign(flat, Object.fromEntries(pendingAnswers));
     saveStore();
-    pending.forEach(k => pendingAnswers.set(k, store.answers[k]));        // 补传上去
-    if (pending.length) flushAnswers();
+    if (pendingAnswers.size) {
+      setSync('正在同步本地暂存的答案…', 'ok');
+      flushAnswers();
+    }
     await loadAI();   // 每个人的 Key 各存各的，以自己那份为准
     setSync(API.llm ? '✓ 后端已连接 · AI 复盘在线' : '✓ 后端已连接 · 复盘走本地规则（点左下角设置）', 'ok');
     await loadProfile();
@@ -196,7 +233,10 @@ async function showLogin(message) {
 
   /* 注销时把这个人留在浏览器里的缓存也清掉，别只是删了数据库 */
   const purgeLocal = id => {
-    const marks = ['manshuo.speaking.v1.' + id, 'manshuo.profile.' + id];
+    const marks = [
+      'manshuo.speaking.v1.' + id, 'manshuo.profile.' + id,
+      'manshuo.examDate.' + id, 'manshuo.pending.v1.' + id
+    ];
     try {
       Object.keys(localStorage).forEach(k => {
         if (marks.some(m => k === m || k.startsWith(m + '.'))) localStorage.removeItem(k);
@@ -277,23 +317,69 @@ function setAnswer(id, i, html) {
   const key = answerKey(id, i);
   store.answers[key] = html;
   saveStore();
-  if (!API.on) return;
+  markPending(key, html);
+  if (!API.on) {
+    setSync('已保存在此浏览器 · 连上后端后自动同步', 'warn');
+    return;
+  }
   pendingAnswers.set(key, html);
   clearTimeout(syncTimer);
   syncTimer = setTimeout(flushAnswers, 500);
 }
 
+let syncRetryTimer = null;
+
 async function flushAnswers() {
+  clearTimeout(syncTimer);
   const entries = Array.from(pendingAnswers.entries());
   pendingAnswers.clear();
+  if (!entries.length) return;
+  let failed = false;
   for (const [key, content] of entries) {
     try {
       await apiSend('PUT', '/api/answers/' + encodeURIComponent(key), { content });
-      setSync('✓ 已同步到服务端', 'ok');
+      const map = loadPending();
+      if (map[key] === content) { delete map[key]; savePendingMap(map); }
+      if (!pendingAnswers.has(key)) setSync('✓ 已同步到服务端', 'ok');
     } catch (e) {
-      setSync('同步失败 · 已存在本机，稍后重试', 'warn');
+      if (e && e.status === 404) {
+        /* 题目已经被删掉了，不再反复重试这份缓存 */
+        const map = loadPending();
+        if (map[key] === content) { delete map[key]; savePendingMap(map); }
+        delete store.answers[key];
+        saveStore();
+        continue;
+      }
+      failed = true;
+      /* 期间如果用户又改了同一题，保留更新的那份，不用旧内容覆盖 */
+      if (!pendingAnswers.has(key)) {
+        markPending(key, content);
+        pendingAnswers.set(key, content);
+      }
     }
   }
+  if (failed) {
+    setSync('同步失败 · 已存在本机，稍后自动重试', 'warn');
+    if (!syncRetryTimer) {
+      syncRetryTimer = setTimeout(() => {
+        syncRetryTimer = null;
+        if (API.on && pendingAnswers.size) flushAnswers();
+      }, 5000);
+    }
+  }
+}
+
+/* 清空答案：本地、待同步队列、服务端一起清，防止旧的待同步内容又补传回来 */
+function clearAnswer(key) {
+  delete store.answers[key];
+  saveStore();
+  pendingAnswers.delete(key);
+  unmarkPending(key);
+  if (!API.on) return;
+  apiSend('DELETE', '/api/answers/' + encodeURIComponent(key)).catch((e) => {
+    if (e && e.status === 404) return;
+    setSync('删除同步失败，刷新后重试', 'warn');
+  });
 }
 
 /* ---------------- 导航 ---------------- */
@@ -317,9 +403,8 @@ const state = {
   editing: false
 };
 
-/* 考试日期由用户自己设，存在浏览器里；没设就显示「设置考试日期」 */
-const EXAM_KEY = 'manshuo.examDate';
-let examDate = localStorage.getItem(EXAM_KEY) || '';
+/* 考试日期由用户自己设，存在浏览器里（按用户隔离）；没设就显示「设置考试日期」 */
+let examDate = localStorage.getItem(examKey()) || '';
 
 /* ---------------- 小工具 ---------------- */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -811,9 +896,7 @@ function renderQPanel(topic, st) {
         return;
       }
       clearTimeout(timer);
-      delete store.answers[answerKey(topic.id, qi)];
-      saveStore();
-      if (API.on) apiSend('DELETE', '/api/answers/' + encodeURIComponent(answerKey(topic.id, qi))).catch(() => {});
+      clearAnswer(answerKey(topic.id, qi));
       toast('已清空，恢复范文');
       render();
     };
@@ -825,11 +908,7 @@ function renderQPanel(topic, st) {
       // 退出编辑：有内容才落库，空白就当没写过，不拿范文顶替
       const txt = at ? at.innerHTML : '';
       if (wordCount(txt) > 0) setAnswer(topic.id, qi, txt);
-      else if (store.answers[answerKey(topic.id, qi)]) {
-        delete store.answers[answerKey(topic.id, qi)];
-        saveStore();
-        if (API.on) apiSend('DELETE', '/api/answers/' + encodeURIComponent(answerKey(topic.id, qi))).catch(() => {});
-      }
+      else if (store.answers[answerKey(topic.id, qi)]) clearAnswer(answerKey(topic.id, qi));
     }
     state.editing = !state.editing;
     render();
@@ -938,9 +1017,7 @@ function renderPart2Panel(topic) {
         return;
       }
       clearTimeout(tm);
-      delete store.answers[answerKey(topic.id, 0)];
-      saveStore();
-      if (API.on) apiSend('DELETE', '/api/answers/' + encodeURIComponent(answerKey(topic.id, 0))).catch(() => {});
+      clearAnswer(answerKey(topic.id, 0));
       toast('已清空，恢复范文');
       render();
     };
@@ -950,11 +1027,7 @@ function renderPart2Panel(topic) {
     if (state.editing) {
       const txt = at ? at.innerHTML : '';
       if (wordCount(txt) > 0) setAnswer(topic.id, 0, txt);
-      else if (store.answers[answerKey(topic.id, 0)]) {
-        delete store.answers[answerKey(topic.id, 0)];
-        saveStore();
-        if (API.on) apiSend('DELETE', '/api/answers/' + encodeURIComponent(answerKey(topic.id, 0))).catch(() => {});
-      }
+      else if (store.answers[answerKey(topic.id, 0)]) clearAnswer(answerKey(topic.id, 0));
     }
     state.editing = !state.editing;
     render();
@@ -1647,14 +1720,16 @@ const BANK = [];
 
 async function loadProfile() {
   if (!API.on) {
-    const local = localStorage.getItem('manshuo.profile');
-    if (local) Object.assign(PROF, JSON.parse(local));
+    try {
+      const local = localStorage.getItem(profileKey());
+      if (local) Object.assign(PROF, JSON.parse(local));
+    } catch (e) { /* 忽略损坏的缓存 */ }
     return;
   }
   try {
     const d = await apiGet('/api/profile');
     Object.assign(PROF, d.profile || {});
-    localStorage.setItem('manshuo.profile', JSON.stringify(PROF));
+    localStorage.setItem(profileKey(), JSON.stringify(PROF));
   } catch (e) { /* 忽略，用默认值 */ }
 }
 
@@ -1791,9 +1866,9 @@ function renderSettings() {
       } else {
         Object.assign(PROF, patch);
       }
-      localStorage.setItem('manshuo.profile', JSON.stringify(PROF));
+      localStorage.setItem(profileKey(), JSON.stringify(PROF));
       examDate = PROF.exam_date || '';
-      localStorage.setItem(EXAM_KEY, examDate);
+      localStorage.setItem(examKey(), examDate);
       renderTop();
       renderSettings();
       status('已保存', 'ok');
