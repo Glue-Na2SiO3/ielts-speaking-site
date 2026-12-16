@@ -1124,9 +1124,27 @@ let recPending = null;
 let chunks = [];
 
 function openPractice(ctx) {
-  practiceState = Object.assign({ stage: 'ready', seconds: ctx.p2 ? 120 : 120, prep: 60 }, ctx);
+  practiceState = Object.assign({ stage: 'ready' }, ctx);
   renderPracticeModal();
   $('#overlay').classList.add('show');
+}
+
+/* 每次重新开始/跳过录音/重录时清掉上一次的录音、转写和复盘，避免串到这一次 */
+function resetAttempt(p) {
+  if (!p) return;
+  if (p.audioUrl) { try { URL.revokeObjectURL(p.audioUrl); } catch (e) {} }
+  p.audioUrl = '';
+  p.audioBlob = null;
+  p.transcript = '';
+  p.speech = null;
+  p.uploaded = false;
+  p.asrBusy = false;
+  p.report = null;
+  p.finalText = '';
+  p.micFailed = false;
+  p.recStarted = false;
+  p.phase = '';
+  p.left = 0;
 }
 
 function closePractice() {
@@ -1137,6 +1155,7 @@ function closePractice() {
   }
   clearInterval(timerId);
   stopRecording(true);
+  if (p && p.audioUrl) { try { URL.revokeObjectURL(p.audioUrl); } catch (e) {} }
   $('#overlay').classList.remove('show');
   practiceState = null;
 }
@@ -1163,7 +1182,11 @@ function renderPracticeModal() {
       </div>`;
     $('#mClose').onclick = closePractice;
     $('#startBtn').onclick = () => startPracticeTimer();
-    $('#skipBtn').onclick = () => { p.stage = 'collect'; renderPracticeModal(); };
+    $('#skipBtn').onclick = () => {
+      resetAttempt(p);
+      p.stage = 'collect';
+      renderPracticeModal();
+    };
     return;
   }
 
@@ -1178,16 +1201,18 @@ function renderPracticeModal() {
         <p class="practice-en">${esc(p.q.en)}</p>
         <div style="margin:26px 0 6px" class="timer" id="timerText">${fmt(p.left)}</div>
         <div class="timer-label">${p.phase === 'prep' ? 'PREPARATION' : 'SPEAKING'}</div>
-        <div class="rec-row">${p.phase === 'speak' ? '<span class="rec-dot"></span><span style="font-size:11px;color:var(--ink-3)">正在录音</span>' : '<span style="font-size:11px;color:var(--ink-3)">先想一下，准备好就开始，不录准备时间</span>'}</div>
+        <div class="rec-row">${p.phase === 'prep' ? '<span style="font-size:11px;color:var(--ink-3)">先想一下，准备好就开始，不录准备时间</span>' : (p.micFailed ? '<span style="font-size:11px;color:var(--clay)">麦克风没开，作答照常计时，待会儿手动输入</span>' : '<span class="rec-dot"></span><span style="font-size:11px;color:var(--ink-3)">正在录音</span>')}</div>
         <div class="rec-row">
-          ${p.phase === 'prep' ? '<button class="btn" id="beginBtn">准备好了，现在开始</button>' : ''}
-          <button class="btn primary" id="stopBtn">结束并复盘</button>
+          ${p.phase === 'prep'
+            ? '<button class="btn primary" id="beginBtn">准备好了，现在开始</button>'
+            : '<button class="btn primary" id="stopBtn">结束并复盘</button>'}
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
     const b = $('#beginBtn');
     if (b) b.onclick = () => beginSpeaking();
-    $('#stopBtn').onclick = () => { if (p.phase === 'prep') beginSpeaking(); else finishSpeaking(); };
+    const stopBtn = $('#stopBtn');
+    if (stopBtn) stopBtn.onclick = () => finishSpeaking();
     return;
   }
 
@@ -1211,19 +1236,20 @@ function renderPracticeModal() {
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
-    $('#backBtn').onclick = () => { p.stage = 'ready'; renderPracticeModal(); };
-    $('#rerecordBtn').onclick = () => {
-      const au = $('#saidAudio');
-      if (au && au.src) { try { URL.revokeObjectURL(au.src); } catch (e) {} }
-      p.audioBlob = null; p.transcript = ''; p.uploaded = false; p.asrBusy = false;
-      p.stage = 'ready'; renderPracticeModal();
-    };
+    $('#backBtn').onclick = () => { resetAttempt(p); p.stage = 'ready'; renderPracticeModal(); };
+    $('#rerecordBtn').onclick = () => { resetAttempt(p); p.stage = 'ready'; renderPracticeModal(); };
 
     const ta = $('#saidText');
     if (p.transcript) ta.value = p.transcript;
     const au = $('#saidAudio');
-    if (au && p.audioBlob && !au.src) au.src = URL.createObjectURL(p.audioBlob);
-    if (API.on && p.audioBlob && !p.uploaded && !p.asrBusy) runAsr(p);
+    if (au && p.audioBlob && !au.src) {
+      if (!p.audioUrl) p.audioUrl = URL.createObjectURL(p.audioBlob);
+      au.src = p.audioUrl;
+    }
+    if (API.on && p.audioBlob && !p.uploaded && !p.asrBusy) {
+      p.asrBusy = true;
+      runAsr(p).finally(() => { p.asrBusy = false; });
+    }
 
     $('#reportBtn').onclick = async () => {
       const typed = ta.value.trim();
@@ -1249,8 +1275,11 @@ function renderPracticeModal() {
         }
       } catch (e) {
         p.report = analyze(text, p.sample);
+        p.report.engine = 'rule';
         toast('后端未响应，已切回本地规则评分');
       }
+      /* 评分期间用户可能已经关掉浮层，不再继续更新界面 */
+      if (practiceState !== p) return;
       const hk = answerKey(p.topic.id, p.qi);
       (HIST[hk] = HIST[hk] || []).unshift({
         question_id: hk,
@@ -1322,7 +1351,7 @@ function renderPracticeModal() {
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
-    $('#againBtn').onclick = () => { p.stage = 'ready'; renderPracticeModal(); };
+    $('#againBtn').onclick = () => { resetAttempt(p); p.stage = 'ready'; renderPracticeModal(); };
     $('#saveAnsBtn').onclick = () => {
       if (!p.finalText) { toast('这次没有文字内容，没法存'); return; }
       setAnswer(p.topic.id, p.qi, `<p>${esc(p.finalText).replace(/\n/g, '<br>')}</p>`);
@@ -1343,14 +1372,11 @@ function fmt(sec) {
 
 function startPracticeTimer() {
   const p = practiceState;
+  if (!p) return;
+  resetAttempt(p);
   p.stage = 'running';
   p.phase = 'prep';
   p.left = p.p2 ? 60 : 15;
-  p.recStarted = false;
-  p.audioBlob = null;
-  p.transcript = '';
-  p.uploaded = false;
-  p.micFailed = false;
   renderPracticeModal();
 
   clearInterval(timerId);
@@ -1388,11 +1414,13 @@ async function finishSpeaking() {
   if (hint) hint.textContent = p.recStarted ? '正在收录音频…' : '这次没开录音，手写一下也可以';
 
   const blob = await stopRecording(true);
-  if (practiceState !== p) return;
+  if (practiceState !== p || p.stage !== 'collect') return;
   if (blob) { p.audioBlob = blob; p.uploaded = false; }
   const au = document.getElementById('saidAudio');
   if (au && p.audioBlob) {
-    au.src = URL.createObjectURL(p.audioBlob);
+    if (p.audioUrl) { try { URL.revokeObjectURL(p.audioUrl); } catch (e) {} }
+    p.audioUrl = URL.createObjectURL(p.audioBlob);
+    au.src = p.audioUrl;
     au.style.display = '';
   }
   if (!p.audioBlob) {
@@ -1410,43 +1438,52 @@ async function finishSpeaking() {
   p.asrBusy = false;
 }
 
+let recToken = 0;   // 每次开始/停止录音自增，作废还没返回的麦克风授权请求
+
 function startRecording() {
+  const p = practiceState;
   if (!navigator.mediaDevices || !window.MediaRecorder) {
-    practiceState && (practiceState.micFailed = true);
+    if (p) p.micFailed = true;
     toast('这个浏览器不支持录音，练习照常计时，答案手动输入即可');
     return;
   }
+  const token = ++recToken;
   navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+    /* 等待授权期间用户可能已经结束/关闭/重练：把拿到的麦克风立即关掉，绝不后台偷录 */
+    if (token !== recToken || practiceState !== p || !p || p.stage !== 'running' || p.phase !== 'speak') {
+      stream.getTracks().forEach(t => t.stop());
+      return;
+    }
     chunks = [];
     const rec = new MediaRecorder(stream);
     recorder = rec;
     rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
     rec.onstop = () => {
       const blob = new Blob(chunks, { type: (chunks[0] && chunks[0].type) || 'audio/webm' });
-      if (practiceState && blob.size > 0) {
-        practiceState.audioBlob = blob;
-        practiceState.uploaded = false;
-      }
       stream.getTracks().forEach(t => t.stop());
+      if (practiceState === p && blob.size > 0) {
+        p.audioBlob = blob;
+        p.uploaded = false;
+      }
       const done = recPending; recPending = null;
       if (done) done(blob.size > 0 ? blob : null);
     };
     rec.start();
   }).catch(() => {
-    if (practiceState) practiceState.micFailed = true;
+    if (token !== recToken || practiceState !== p) return;
+    if (p) p.micFailed = true;
     toast('麦克风没给权限：练习照常计时，只是不录音（允许后刷新页面即可）');
+    if (practiceState === p && p.stage === 'running' && p.phase === 'speak') renderPracticeModal();
   });
 }
 
 /* 停止录音并等音频真正生成，返回 Blob 或 null */
 function stopRecording(silent) {
+  recToken++;  // 作废还没完成的 getUserMedia
   return new Promise(resolve => {
     const rec = recorder;
     recorder = null;
-    if (!rec || rec.state === 'inactive') {
-      const cur = practiceState && practiceState.audioBlob;
-      return resolve(cur || null);
-    }
+    if (!rec || rec.state === 'inactive') return resolve(null);
     recPending = resolve;
     try { rec.stop(); } catch (e) { recPending = null; resolve(null); }
     if (!silent) toast('录音已保存在本机');
@@ -1456,20 +1493,32 @@ function stopRecording(silent) {
   });
 }
 
+function audioExt(blob) {
+  const t = String((blob && blob.type) || '').toLowerCase();
+  if (t.includes('mp4') || t.includes('m4a')) return 'm4a';
+  if (t.includes('mpeg') || t.includes('mp3')) return 'mp3';
+  if (t.includes('ogg')) return 'ogg';
+  if (t.includes('wav')) return 'wav';
+  return 'webm';
+}
+
 /* 上传录音 → 服务端转写 */
 async function runAsr(p) {
   const hint = document.getElementById('asrHint');
   if (hint) hint.textContent = '正在上传录音并识别…';
+  const taBefore = document.getElementById('saidText') ? document.getElementById('saidText').value.trim() : '';
   const fd = new FormData();
   fd.append('question_id', answerKey(p.topic.id, p.qi));
-  fd.append('audio', p.audioBlob, 'take.webm');
+  fd.append('audio', p.audioBlob, 'take.' + audioExt(p.audioBlob));
   try {
     const r = await apiSend('POST', '/api/practice', fd, true);
     p.uploaded = true;
+    if (practiceState !== p) return;
     p.transcript = r.transcript || '';
     p.speech = r.speech || null;
     const ta = document.getElementById('saidText');
-    if (ta && p.transcript) ta.value = p.transcript;
+    /* 识别期间用户已经手动打字的话，不覆盖他的输入 */
+    if (ta && p.transcript && (!ta.value.trim() || ta.value.trim() === taBefore)) ta.value = p.transcript;
     if (hint) {
       const sp = r.speech;
       const extra = sp ? ` · 语速 ${sp.wpm} 词/分 · 停顿 ${sp.pauses} 次 · ${sp.seconds}s` : '';
@@ -1479,7 +1528,7 @@ async function runAsr(p) {
     }
   } catch (e) {
     p.uploaded = true;
-    if (hint) hint.textContent = '录音上传失败，请手动输入';
+    if (practiceState === p && hint) hint.textContent = '录音上传失败，请手动输入';
   }
 }
 
