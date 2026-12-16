@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from . import aiconf, db, scoring
 from .config import AUDIO_DIR, WEB_DIR, settings
+from .textutil import count_words, plain_text
 
 app = FastAPI(title="慢慢说 · 雅思口语练习", version="1.2.0")
 
@@ -422,6 +423,10 @@ class AnswerIn(BaseModel):
 def put_answer(question_id: str, body: AnswerIn, uid: int = Depends(current_user)):
     if not db.question(question_id):
         raise HTTPException(status_code=404, detail="题目不存在")
+    # 去掉标签后一个英文词都没有：视为清空答案，不计入已练习
+    if count_words(body.content) == 0:
+        db.delete_answer(uid, question_id)
+        return {"ok": True, "question_id": question_id, "words": 0, "deleted": True}
     return db.save_answer(uid, question_id, body.content)
 
 
@@ -522,23 +527,9 @@ def export_topic(topic_id: str, uid: int = Depends(current_user)):
         lines.append(f"   范文：{q['sample'] or ''}")
         own = mine.get(f"{topic_id}#{i - 1}")
         if own and own.get("content"):
-            lines.append(f"   我的答案：{plain_text(own['content'])}")
+            lines.append("   我的答案：" + plain_text(own["content"]).replace("\n", "\n   "))
         lines.append("")
     return "\n".join(lines)
-
-
-import html as html_lib
-import re
-
-TAG_RE = re.compile(r"<[^>]+>")
-
-
-def plain_text(raw: str) -> str:
-    """把富文本里的 HTML 标签去掉，导出成干净的 txt。"""
-    text = TAG_RE.sub("\n", raw or "")
-    text = html_lib.unescape(text)
-    lines = [ln.strip() for ln in text.splitlines()]
-    return "\n".join(ln for ln in lines if ln)
 
 
 @app.get("/api/export/answers", response_class=PlainTextResponse, dependencies=[Depends(auth)])

@@ -125,11 +125,11 @@ async function boot() {
       (HIST[r.question_id] = HIST[r.question_id] || []).push(r);
     });
     const flat = {};
-    Object.keys(s.answers || {}).forEach(k => { flat[k] = s.answers[k].content; });
+    Object.keys(s.answers || {}).forEach(k => { flat[k] = sanitizeAnswerHTML(s.answers[k].content || ''); });
     /* 只合并真正待同步的本地修改；服务端没有、也不在待同步队列里的旧缓存直接丢弃 */
     const pendingMap = loadPending();
     Object.keys(pendingMap).forEach(k => {
-      if (typeof pendingMap[k] === 'string') pendingAnswers.set(k, pendingMap[k]);
+      if (typeof pendingMap[k] === 'string') pendingAnswers.set(k, sanitizeAnswerHTML(pendingMap[k]));
     });
     store.answers = Object.assign(flat, Object.fromEntries(pendingAnswers));
     saveStore();
@@ -315,6 +315,7 @@ let syncTimer = null;
 
 function setAnswer(id, i, html) {
   const key = answerKey(id, i);
+  html = sanitizeAnswerHTML(html);
   store.answers[key] = html;
   saveStore();
   markPending(key, html);
@@ -417,6 +418,61 @@ const el = (tag, cls, html) => {
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const stripTags = (h) => String(h || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ');
 
+/* 答案富文本白名单：只保留编辑/高亮会用到的标签和 class，挡掉粘贴进来的脚本、图片、外链样式等 */
+const ANSWER_TAGS = new Set(['P', 'BR', 'DIV', 'SPAN', 'MARK', 'B', 'STRONG', 'EM', 'I', 'U', 'UL', 'OL', 'LI', 'BLOCKQUOTE']);
+const ANSWER_DROP = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'FRAME', 'OBJECT', 'EMBED', 'IMG', 'SVG', 'MATH', 'LINK', 'META', 'BASE', 'FORM', 'INPUT', 'BUTTON', 'TEXTAREA', 'SELECT', 'AUDIO', 'VIDEO', 'CANVAS', 'TEMPLATE', 'NOSCRIPT']);
+function sanitizeAnswerHTML(raw) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = String(raw || '');
+  const walk = (node) => {
+    Array.from(node.childNodes).forEach(child => {
+      if (child.nodeType === 1) {
+        const tag = child.tagName;
+        if (ANSWER_DROP.has(tag)) { child.remove(); return; }
+        walk(child);
+        if (!ANSWER_TAGS.has(tag)) {
+          const frag = document.createDocumentFragment();
+          while (child.firstChild) frag.appendChild(child.firstChild);
+          child.replaceWith(frag);
+          return;
+        }
+        Array.from(child.attributes).forEach(attr => {
+          const keep = tag === 'MARK' && attr.name === 'class' && /^(y|g|b)$/.test(attr.value.trim());
+          if (!keep) child.removeAttribute(attr.name);
+        });
+      } else if (child.nodeType === 8) {
+        child.remove();
+      }
+    });
+  };
+  walk(tpl.content);
+  return tpl.innerHTML;
+}
+
+/* 粘贴进编辑框时只接受纯文本，不把网页上的排版和标签带进来 */
+document.addEventListener('paste', (e) => {
+  const host = e.target && e.target.closest && e.target.closest('#answerText[contenteditable="true"]');
+  if (!host) return;
+  const text = (e.clipboardData || window.clipboardData).getData('text/plain');
+  if (!text) return;
+  e.preventDefault();
+  host.focus();
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount || !host.contains(sel.anchorNode)) {
+    host.appendChild(document.createTextNode(text));
+  } else if (!document.execCommand('insertText', false, text)) {
+    const range = sel.getRangeAt(0);
+    range.deleteContents();
+    const node = document.createTextNode(text);
+    range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+  host.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
 function wordCount(text) {
   const t = stripTags(text).trim();
   if (!t) return 0;
@@ -477,8 +533,9 @@ function p2Stats() {
 
 function answerKey(id, i) { return id + '#' + i; }
 function hasAnswer(id, i) {
+  /* 与后端 words 口径一致：只要去了标签还有英文词就算已练习 */
   const v = store.answers[answerKey(id, i)];
-  return !!v && stripTags(v).trim().length > 8;
+  return !!v && wordCount(v) > 0;
 }
 function getAnswer(id, i) { return store.answers[answerKey(id, i)] || ''; }
 
@@ -802,7 +859,7 @@ function renderQPanel(topic, st) {
   const q = topic.qs[qi];
   const key = answerKey(topic.id, qi);
   const saved = hasAnswer(topic.id, qi);
-  const html = getAnswer(topic.id, qi);
+  const html = sanitizeAnswerHTML(getAnswer(topic.id, qi));
 
   const box = el('div');
   const past = HIST[key] || [];
@@ -964,7 +1021,7 @@ function applyHighlight(kind) {
 
 function renderPart2Panel(topic) {
   const saved = hasAnswer(topic.id, 0);
-  const html = getAnswer(topic.id, 0);
+  const html = sanitizeAnswerHTML(getAnswer(topic.id, 0));
 
   const box = el('div');
   box.innerHTML = `
@@ -1249,7 +1306,7 @@ function renderPracticeModal() {
     $('#againBtn').onclick = () => { p.stage = 'ready'; renderPracticeModal(); };
     $('#saveAnsBtn').onclick = () => {
       if (!p.finalText) { toast('这次没有文字内容，没法存'); return; }
-      setAnswer(p.topic.id, p.qi, `<p>${esc(p.finalText)}</p>`);
+      setAnswer(p.topic.id, p.qi, `<p>${esc(p.finalText).replace(/\n/g, '<br>')}</p>`);
       toast('已存为这道题的答案');
       render();
     };

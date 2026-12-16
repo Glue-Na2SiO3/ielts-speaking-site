@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import Iterable
 
 from .config import AUDIO_DIR, DATA_DIR, DB_PATH, SEED_FILE
+from .textutil import count_words
 
 _lock = threading.Lock()
 
@@ -468,7 +469,7 @@ def all_reports(uid: int, limit: int = 200) -> list[dict]:
 
 # ---------------- 写 ----------------
 def save_answer(uid: int, question_id: str, content: str) -> dict:
-    words = len(content.split())
+    words = count_words(content)
     with _lock, session() as con:
         con.execute(
             "INSERT INTO answers(user_id,question_id,content,words,updated_at) VALUES(?,?,?,?,?) "

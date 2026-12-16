@@ -33,6 +33,7 @@ DEFAULT_SCRIPTS = [
     "tools/test_users.py",
     "tools/test_user_keys.py",
     "tools/test_iter2.py",
+    "tools/test_iter3.py",
 ]
 
 
