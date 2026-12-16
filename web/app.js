@@ -994,7 +994,7 @@ function renderQPanel(topic, st) {
     <div class="answer-head">
       <div class="answer-title">第 ${qi + 1} 题 · ${saved ? '英文答案' : '参考范文'}
         <span>${esc(topic.name)}</span>${saved ? '' : '<span class="demo-tag">还没写自己的 · 点「编辑答案」改成你的</span>'}
-        ${past.length ? `<span class="hist-tag">上次 ${Number(past[0].total).toFixed(1)} 分 · 共练 ${past.length} 次</span>` : ''}
+        ${past.length ? `<button class="hist-tag hist-open" type="button" id="histOpenBtn" title="点击回看最近一次复盘">上次 ${Number(past[0].total).toFixed(1)} 分 · 共练 ${past.length} 次 · 回看</button>` : ''}
       </div>
       <div class="answer-tools">
         <span class="saved-flag" id="savedFlag">${saved ? '✓ ' + savedLabel() : ''}</span>
@@ -1087,6 +1087,8 @@ function renderQPanel(topic, st) {
   }
   $('#playBtn', box).onclick = () => speak(stripTags(saved ? html : q.a), null);
   $('#practiceBtn', box).onclick = () => openPractice({ topic, q, qi, sample: q.a });
+  const histBtn = $('#histOpenBtn', box);
+  if (histBtn) histBtn.onclick = () => openHistoryFromPanel({ p2: false, topic, qi, q, sample: q.a, rid: past[0].id });
   $('#editBtn', box).onclick = () => {
     if (state.editing) {
       // 退出编辑：有内容才落库，空白就当没写过，不拿范文顶替
@@ -1154,7 +1156,7 @@ function renderPart2Panel(topic) {
   const box = el('div');
   box.innerHTML = `
     <div class="answer-head">
-      <div class="answer-title">话题卡 · ${saved ? '英文答案' : '参考范文'}<span>${esc(topic.name)}</span>${saved ? '' : '<span class="demo-tag">还没写自己的 · 点「编辑答案」改成你的</span>'}${past.length ? `<span class="hist-tag">上次 ${Number(past[0].total).toFixed(1)} 分 · 共练 ${past.length} 次</span>` : ''}</div>
+      <div class="answer-title">话题卡 · ${saved ? '英文答案' : '参考范文'}<span>${esc(topic.name)}</span>${saved ? '' : '<span class="demo-tag">还没写自己的 · 点「编辑答案」改成你的</span>'}${past.length ? `<button class="hist-tag hist-open" type="button" id="histOpenBtn" title="点击回看最近一次复盘">上次 ${Number(past[0].total).toFixed(1)} 分 · 共练 ${past.length} 次 · 回看</button>` : ''}</div>
       <div class="answer-tools">
         <span class="saved-flag">${saved ? '✓ ' + savedLabel() : ''}</span>
         <button class="btn ghost" id="playBtn">▶ 听示范</button>
@@ -1208,6 +1210,8 @@ function renderPart2Panel(topic) {
     };
   }
   $('#practiceBtn', box).onclick = () => openPractice({ topic, q: { zh: topic.cue, en: 'You should say: ' + topic.bullets.join(' / '), a: topic.a }, qi: 0, sample: topic.a, p2: true });
+  const p2HistBtn = $('#histOpenBtn', box);
+  if (p2HistBtn) p2HistBtn.onclick = () => openHistoryFromPanel({ p2: true, topic, qi: 0, sample: topic.a, rid: past[0].id });
   $('#editBtn', box).onclick = () => {
     if (state.editing) {
       const txt = at ? at.innerHTML : '';
@@ -1541,16 +1545,43 @@ function renderPracticeModal() {
           <div class="sample-box">${esc(d.transcript)}</div>
         </div>` : ''}
         <div class="rec-row">
-          <button class="btn primary" id="histBackBtn">返回${p.report ? '本次复盘' : '练习'}</button>
+          <button class="btn primary" id="histBackBtn">返回${p.report ? '本次复盘' : (p.fromPanel ? '题目' : '练习')}</button>
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
     $('#histBackBtn').onclick = () => {
+      if (p.fromPanel) { closePractice(); return; }
       p.stage = p.report ? 'report' : 'ready';
       p.history = null;
       renderPracticeModal();
     };
     return;
+  }
+}
+
+/* 从题目面板点「上次 x.x 分 · 回看」：直接打开最近一次复盘的完整详情 */
+async function openHistoryFromPanel(ctx) {
+  if (!API.on) { toast('离线模式看不了历史复盘'); return; }
+  if (!ctx.rid) { toast('这条记录没有可回看的详情'); return; }
+  try {
+    const d = await apiGet('/api/reports/' + ctx.rid);
+    const topic = ctx.topic;
+    if (ctx.p2) {
+      practiceState = {
+        stage: 'history', p2: true, fromPanel: true, topic, qi: 0,
+        q: { zh: topic.cue, en: 'You should say: ' + (topic.bullets || []).join(' / '), a: topic.a || '' },
+        sample: ctx.sample || topic.a || '', history: d, report: null,
+      };
+    } else {
+      practiceState = {
+        stage: 'history', p2: false, fromPanel: true, topic, qi: ctx.qi,
+        q: ctx.q, sample: ctx.sample || '', history: d, report: null,
+      };
+    }
+    renderPracticeModal();
+    $('#overlay').classList.add('show');
+  } catch (e) {
+    toast('读取历史复盘失败：' + e.message);
   }
 }
 
