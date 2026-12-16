@@ -485,6 +485,17 @@ def all_answers(uid: int) -> dict[str, dict]:
         con.close()
 
 
+def get_report(uid: int, report_id: int) -> dict | None:
+    con = connect()
+    try:
+        row = con.execute(
+            "SELECT * FROM reports WHERE id=? AND user_id=?", (report_id, uid)
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        con.close()
+
+
 def all_reports(uid: int, limit: int = 200) -> list[dict]:
     con = connect()
     try:

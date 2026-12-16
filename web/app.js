@@ -881,6 +881,12 @@ function renderPracticeView() {
   const shown = filteredList(list);
   const isP2 = kind === 'p2';
 
+  /* 删掉自建主题等情况下索引可能越界，先夹回合法范围 */
+  if (st.topic < 0 || st.topic >= list.length) {
+    st.topic = 0;
+    if (!isP2) st.qi = 0;
+  }
+
   /* 搜索/筛选后当前选中的主题不在结果里时，自动跟到第一条结果，避免左右两栏对不上 */
   if (shown.length && !shown.includes(list[st.topic])) {
     st.topic = list.indexOf(shown[0]);
@@ -1245,6 +1251,7 @@ function resetAttempt(p) {
   p.uploaded = false;
   p.asrBusy = false;
   p.report = null;
+  p.history = null;
   p.finalText = '';
   p.micFailed = false;
   p.recStarted = false;
@@ -1388,6 +1395,7 @@ function renderPracticeModal() {
       if (practiceState !== p) return;
       const hk = answerKey(p.topic.id, p.qi);
       (HIST[hk] = HIST[hk] || []).unshift({
+        id: p.report.id,
         question_id: hk,
         total: p.report.total,
         created_at: new Date().toISOString()
@@ -1401,6 +1409,8 @@ function renderPracticeModal() {
 
   if (p.stage === 'report') {
     const r = p.report;
+    const histKey = answerKey(p.topic.id, p.qi);
+    const hist = HIST[histKey] || [];
     m.innerHTML = `
       <div class="modal-head">
         <span class="modal-title">AI 复盘 · ${p.p2 ? 'Part 2' : 'Part 1 / 3'}
@@ -1428,7 +1438,7 @@ function renderPracticeModal() {
               <span style="text-align:right;font-family:Georgia,serif">${d.score.toFixed(1)}</span>
             </div>`).join('')}
         </div>
-        ${r.fallback_reason ? `<div class="report-warn">AI 点评这次没成功，已自动回退本地规则评分：${esc(r.fallback_reason)}</div>` : ''}
+        ${r.fallback_reason && !/未配置模型或密钥/.test(r.fallback_reason) ? `<div class="report-warn">AI 点评这次没成功，已自动回退本地规则评分：${esc(r.fallback_reason)}</div>` : ''}
         <div class="report-block">
           <h4>做得好的地方</h4>
           <ul>${r.good.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
@@ -1446,10 +1456,16 @@ function renderPracticeModal() {
           <h4>示范答案</h4>
           <div class="sample-box">${esc(p.sample)}</div>
         </div>
-        ${(HIST[answerKey(p.topic.id, p.qi)] || []).length > 1 ? `
+        ${hist.length > 1 ? `
         <div class="report-block">
-          <h4>这道题练过 ${HIST[answerKey(p.topic.id, p.qi)].length} 次</h4>
-          <div class="hint-line">${HIST[answerKey(p.topic.id, p.qi)].slice(0, 6).map((h, i) => `${i === 0 ? '本次' : '第 ' + (HIST[answerKey(p.topic.id, p.qi)].length - i) + ' 次'} ${Number(h.total).toFixed(1)}`).join(' · ')}</div>
+          <h4>这道题练过 ${hist.length} 次<span class="hist-tip">点分数可以回看那一次复盘</span></h4>
+          <div class="hist-chips">${hist.slice(0, 8).map((h, i) => {
+            const label = i === 0 ? '本次' : `第 ${hist.length - i} 次`;
+            const score = Number(h.total).toFixed(1);
+            return h.id
+              ? `<button class="hist-chip" type="button" data-rid="${h.id}">${label} · ${score}</button>`
+              : `<span class="hist-chip plain">${label} · ${score}</span>`;
+          }).join('')}</div>
         </div>` : ''}
         <div class="rec-row">
           <button class="btn primary" id="againBtn">再练一次</button>
@@ -1458,6 +1474,9 @@ function renderPracticeModal() {
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
+    m.querySelectorAll('.hist-chip[data-rid]').forEach(btn => {
+      btn.onclick = () => openHistoryReport(p, Number(btn.dataset.rid));
+    });
     $('#againBtn').onclick = () => { resetAttempt(p); p.stage = 'ready'; renderPracticeModal(); };
     $('#saveAnsBtn').onclick = () => {
       if (!p.finalText) { toast('这次没有文字内容，没法存'); return; }
@@ -1469,6 +1488,85 @@ function renderPracticeModal() {
       navigator.clipboard.writeText(r.text).then(() => toast('复盘已复制')).catch(() => toast('复制失败'));
     };
     return;
+  }
+
+  /* 历史复盘详情：从「这道题练过 n 次」的分数按钮点进来 */
+  if (p.stage === 'history') {
+    const d = p.history || {};
+    const hr = d.report || {};
+    const hasDetail = Array.isArray(hr.dims) && hr.dims.length;
+    const totalNum = Number(hr.total != null ? hr.total : d.total);
+    const when = d.created_at ? new Date(d.created_at).toLocaleString('zh-CN', { hour12: false }) : '';
+    m.innerHTML = `
+      <div class="modal-head">
+        <span class="modal-title">历史复盘 · ${p.p2 ? 'Part 2' : 'Part 1 / 3'}
+          <span style="font-size:10px;color:var(--ink-3);letter-spacing:.04em;margin-left:8px">${esc(when)}</span>
+        </span>
+        <button class="modal-close" id="mClose">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="report-score">
+          <div class="score-big">${Number.isFinite(totalNum) ? totalNum.toFixed(1) : '—'}<small> / 9</small></div>
+          <div class="score-meta">${hr.words != null
+            ? `${hr.words} words · ${hr.sentences || 0} sentences<br/>平均句长 ${hr.avgLen || 0} 词 · 填充词 ${hr.fillers || 0} 处`
+            : '这条记录来自备份，只保存了总分'}</div>
+        </div>
+        ${hasDetail ? `<div class="score-rows">
+          ${hr.dims.map(x => `
+            <div class="score-row">
+              <span>${esc(x.name)}</span>
+              <span class="bar"><i style="width:${Math.min(100, Number(x.score) / 9 * 100)}%"></i></span>
+              <span style="text-align:right;font-family:Georgia,serif">${Number(x.score).toFixed(1)}</span>
+            </div>`).join('')}
+        </div>` : ''}
+        ${hr.fallback_reason && !/未配置模型或密钥/.test(hr.fallback_reason) ? `<div class="report-warn">当次 AI 点评没成功，已回退本地规则评分：${esc(hr.fallback_reason)}</div>` : ''}
+        ${Array.isArray(hr.good) && hr.good.length ? `
+        <div class="report-block">
+          <h4>做得好的地方</h4>
+          <ul>${hr.good.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+        </div>` : ''}
+        ${Array.isArray(hr.bad) && hr.bad.length ? `
+        <div class="report-block">
+          <h4>下一步改这里</h4>
+          <ul>${hr.bad.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+        </div>` : ''}
+        ${hr.rewrite ? `
+        <div class="report-block">
+          <h4>改写成可背版本</h4>
+          <div class="sample-box">${esc(hr.rewrite)}</div>
+        </div>` : ''}
+        ${d.transcript ? `
+        <div class="report-block">
+          <h4>当时说的内容</h4>
+          <div class="sample-box">${esc(d.transcript)}</div>
+        </div>` : ''}
+        <div class="rec-row">
+          <button class="btn primary" id="histBackBtn">返回${p.report ? '本次复盘' : '练习'}</button>
+        </div>
+      </div>`;
+    $('#mClose').onclick = closePractice;
+    $('#histBackBtn').onclick = () => {
+      p.stage = p.report ? 'report' : 'ready';
+      p.history = null;
+      renderPracticeModal();
+    };
+    return;
+  }
+}
+
+async function openHistoryReport(p, rid) {
+  if (!API.on) { toast('离线模式看不了历史复盘'); return; }
+  const btn = $('#modal').querySelector(`.hist-chip[data-rid="${rid}"]`);
+  if (btn) { btn.disabled = true; btn.textContent = '加载中…'; }
+  try {
+    const d = await apiGet('/api/reports/' + rid);
+    if (practiceState !== p) return;
+    p.history = d;
+    p.stage = 'history';
+    renderPracticeModal();
+  } catch (e) {
+    toast('读取历史复盘失败：' + e.message);
+    if (practiceState === p && p.stage === 'report') renderPracticeModal();
   }
 }
 

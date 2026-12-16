@@ -37,6 +37,7 @@ DEFAULT_SCRIPTS = [
     "tools/test_iter3.py",
     "tools/test_iter4.py",
     "tools/test_iter5.py",
+    "tools/test_iter6.py",
 ]
 
 

@@ -58,5 +58,18 @@ try:
 finally:
     llm.chat_json = orig_chat
 
+print("== 没配置密钥时安静走规则，不显示 AI 失败警告 ==")
+def _raise_no_cfg(*a, **k):
+    raise llm.LLMError("未配置模型或密钥")
+
+orig_chat = llm.chat_json
+llm.chat_json = _raise_no_cfg
+try:
+    r = scoring.review({}, "I like coding because it is fun and useful.", uid=1)
+finally:
+    llm.chat_json = orig_chat
+check("未配置密钥 engine=rule", r.get("engine") == "rule", r.get("engine"))
+check("未配置密钥不带 fallback_reason", not r.get("fallback_reason"), r.get("fallback_reason"))
+
 print(f"\n结果：{ok} 通过 / {fail} 失败")
 sys.exit(0 if fail == 0 else 1)

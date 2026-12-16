@@ -205,8 +205,11 @@ def review(question: dict, transcript: str, band_hint: str = "", uid: int | None
     try:
         return llm_review(question, transcript, band_hint=band_hint, uid=uid)
     except Exception as e:  # noqa: BLE001
+        reason = str(e)[:200]
         result = heuristic(transcript, question.get("sample") or "")
         result["engine"] = "rule"
-        result["fallback_reason"] = str(e)[:200]
+        # 本来就没配密钥是正常的本地规则模式，不当成"AI 失败"来报警
+        if "未配置模型或密钥" not in reason:
+            result["fallback_reason"] = reason
         return result
 

@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from . import aiconf, db, scoring
 from .config import AUDIO_DIR, WEB_DIR, settings
@@ -463,6 +464,30 @@ def review(body: ReviewIn, uid: int = Depends(current_user)):
     return report
 
 
+@app.get("/api/reports/{report_id}", dependencies=[Depends(auth)])
+def get_report(report_id: int, uid: int = Depends(current_user)):
+    """查看某一次历史复盘的完整内容（只能看自己的）。"""
+    row = db.get_report(uid, report_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="复盘记录不存在")
+    try:
+        payload = json.loads(row.get("payload") or "{}")
+    except (TypeError, ValueError):
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    payload["id"] = row["id"]
+    payload["total"] = row.get("total") if payload.get("total") is None else payload.get("total")
+    return {
+        "id": row["id"],
+        "question_id": row.get("question_id"),
+        "transcript": row.get("transcript") or "",
+        "total": row.get("total"),
+        "created_at": row.get("created_at"),
+        "report": payload,
+    }
+
+
 # ---------------- 录音 ----------------
 @app.post("/api/practice", dependencies=[Depends(auth)])
 async def practice(
@@ -497,7 +522,8 @@ async def practice(
         try:
             from . import localasr
 
-            out = localasr.transcribe(target)
+            # 本地转写是 CPU 密集操作，放到线程池里跑，避免卡住其它接口
+            out = await run_in_threadpool(localasr.transcribe, target)
             transcript = out.pop("text", "") or None
             speech = out
         except Exception as e:  # noqa: BLE001
@@ -506,7 +532,7 @@ async def practice(
         try:
             from . import llm as llm_mod
 
-            transcript = llm_mod.transcribe(target, uid=uid)
+            transcript = await run_in_threadpool(llm_mod.transcribe, target, uid=uid)
         except Exception as e:  # noqa: BLE001
             asr_error = str(e)[:200]
 
