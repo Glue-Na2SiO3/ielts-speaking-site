@@ -114,6 +114,9 @@ async function boot() {
     API.llm = !!(health.llm && health.llm.enabled);
     API.asr = !!(health.asr && health.asr.enabled);
 
+    /* 服务端设置了 ACCESS_TOKEN 时，先让用户输入口令（存本地，之后自动带上） */
+    if (health.auth && !API.token) { showTokenPrompt(); return; }
+
     if (!UID) { showLogin(); return; }
 
     const s = await apiGet('/api/state');
@@ -145,7 +148,12 @@ async function boot() {
     render();
   } catch (e) {
     if (e && e.status === 401) {
+      if (/口令/.test(e.message || '')) {
+        showTokenPrompt('访问口令不正确，请重新输入');
+        return;
+      }
       UID = '';
+      localStorage.removeItem('manshuo.uid');
       showLogin();
       return;
     }
@@ -153,6 +161,40 @@ async function boot() {
     setSync('离线模式 · 数据只存本机浏览器', 'warn');
     showOfflineBar();
   }
+}
+
+/* 访问口令输入页：只在服务端配置了 ACCESS_TOKEN 时出现 */
+function showTokenPrompt(message) {
+  const card = document.getElementById('loginCard');
+  const wrap = document.getElementById('loginOverlay');
+  if (!card || !wrap) return;
+  wrap.classList.add('show');
+  card.innerHTML = `
+    <div class="login-brand">
+      <div class="login-mark">慢</div>
+      <div>
+        <div class="login-title">需要访问口令</div>
+        <div class="login-sub">这个站开启了访问口令保护，输入后才能进入</div>
+      </div>
+    </div>
+    ${message ? `<div class="login-msg">${esc(message)}</div>` : ''}
+    <div class="login-new">
+      <input id="accessTokenInput" type="password" autocomplete="off" placeholder="输入访问口令">
+      <button class="login-create" id="tokenSaveBtn" type="button">进入</button>
+    </div>
+    <div class="login-foot">口令只保存在这台浏览器里，之后每次请求自动携带；想换口令重新打开页面输入即可。</div>`;
+  const save = () => {
+    const input = document.getElementById('accessTokenInput');
+    const v = (input.value || '').trim();
+    if (!v) { input.focus(); return; }
+    API.token = v;
+    try { localStorage.setItem(LS_TOKEN, v); } catch (e) {}
+    location.reload();
+  };
+  document.getElementById('tokenSaveBtn').onclick = save;
+  const input = document.getElementById('accessTokenInput');
+  input.onkeydown = (ev) => { if (ev.key === 'Enter') save(); };
+  input.focus();
 }
 
 function showOfflineBar(msg) {
@@ -193,7 +235,15 @@ async function showLogin(message) {
     const d = await apiGet('/api/users');
     users = d.users || [];
   } catch (e) {
-    card.innerHTML = `<div class="login-title">连不上后端</div><div class="login-tip">先把「启动网站.bat」的黑窗口开着，再刷新页面。</div>`;
+    if (e && e.status === 401 && /口令/.test(e.message || '')) {
+      showTokenPrompt('访问口令不正确，请重新输入');
+      return;
+    }
+    card.innerHTML = `<div class="login-title">连不上后端</div><div class="login-tip">先把「启动网站.bat」的黑窗口开着，再刷新页面。</div>
+      <div class="login-tip" style="margin-top:12px">如果是纯离线使用，可以直接关掉这个窗口继续写。</div>
+      <button class="login-create" id="offlineContinueBtn" type="button" style="margin-top:14px">继续离线使用</button>`;
+    const offlineBtn = document.getElementById('offlineContinueBtn');
+    if (offlineBtn) offlineBtn.onclick = () => wrap.classList.remove('show');
     return;
   }
 
