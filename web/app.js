@@ -1224,7 +1224,8 @@ function renderPracticeModal() {
         if (API.on) {
           p.report = await apiSend('POST', '/api/review', {
             question_id: answerKey(p.topic.id, p.qi),
-            transcript: text
+            transcript: text,
+            band_hint: PROF.target_band ? Number(PROF.target_band).toFixed(1) : ''
           });
         } else {
           p.report = analyze(text, p.sample);
@@ -1274,6 +1275,7 @@ function renderPracticeModal() {
               <span style="text-align:right;font-family:Georgia,serif">${d.score.toFixed(1)}</span>
             </div>`).join('')}
         </div>
+        ${r.fallback_reason ? `<div class="report-warn">AI 点评这次没成功，已自动回退本地规则评分：${esc(r.fallback_reason)}</div>` : ''}
         <div class="report-block">
           <h4>做得好的地方</h4>
           <ul>${r.good.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
@@ -1465,6 +1467,20 @@ async function runAsr(p) {
 }
 
 /* ---------------- 复盘分析 ---------------- */
+/* 与后端 scoring.find_fillers 保持一致：实义动词 like 不算填充词 */
+function findFillers(t) {
+  const hits = t.match(/\b(um+|uh+|er+|ah+|you know|i mean|sort of|kind of|basically|actually)\b/gi) || [];
+  const re = /\blike\b/gi;
+  let m;
+  while ((m = re.exec(t))) {
+    const before = t.slice(0, m.index).replace(/\s+$/, '');
+    const after = t.slice(m.index + m[0].length).replace(/^\s+/, '');
+    if ((before.endsWith(',') && after.startsWith(',')) || after.startsWith(',') ||
+        (before.endsWith(',') && /^[.!?]/.test(after))) hits.push('like');
+  }
+  return hits;
+}
+
 function analyze(text, sample) {
   const t = String(text || '').replace(/\s+/g, ' ').trim();
   const words = (t.match(/[A-Za-z][A-Za-z'’-]*/g) || []);
@@ -1472,7 +1488,7 @@ function analyze(text, sample) {
   const sents = t.split(/(?<=[.!?])\s+/).filter(s => s.trim().length > 2);
   const avgLen = sents.length ? Math.round(n / sents.length) : n;
 
-  const fillersList = t.match(/\b(um+|uh+|er+|ah+|like|you know|i mean|sort of|kind of|basically|actually)\b/gi) || [];
+  const fillersList = findFillers(t);
   const connectors = (t.match(/\b(however|although|though|because|so that|that said|as far as|on balance|to a large extent|for example|for instance|in other words|the main reason|what's more|meanwhile|whereas)\b/gi) || []);
   const uniq = new Set(words.map(w => w.toLowerCase())).size;
   const longWords = words.filter(w => w.length >= 8).length;

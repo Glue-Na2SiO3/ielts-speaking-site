@@ -451,7 +451,7 @@ def review(body: ReviewIn, uid: int = Depends(current_user)):
     if not text:
         # 不允许拿范文当考生答案来打分，否则用户什么都不说也能得高分
         raise HTTPException(status_code=400, detail="请先把要复盘的内容发过来")
-    report = scoring.review(row, text, uid=uid)
+    report = scoring.review(row, text, band_hint=(body.band_hint or "").strip()[:20], uid=uid)
     report_id = db.save_report(uid, body.question_id, text, report)
     report["id"] = report_id
     return report

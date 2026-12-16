@@ -378,6 +378,7 @@ table.sheet td:last-child{font-family:Georgia,serif;font-size:12.5px;color:#3B38
 .score-row .bar{margin:0;height:3px;}
 .score-row .bar > i{background:linear-gradient(90deg,#9FAE86,#7C8A66);}
 
+.report-warn{margin:-4px 0 16px;padding:9px 12px;border:1px solid #E7D3BF;border-radius:10px;background:#FBF3E8;color:#8C5F3F;font-size:11px;line-height:1.7;word-break:break-word;}
 .report-block{margin-bottom:18px;}
 .report-block h4{
   font-family:var(--serif);font-size:13px;letter-spacing:.05em;margin:0 0 8px;

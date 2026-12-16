@@ -5,9 +5,27 @@ import re
 
 from . import llm
 
-FILLERS = re.compile(
-    r"\b(um+|uh+|er+|ah+|like|you know|i mean|sort of|kind of|basically|actually)\b", re.I
+CORE_FILLERS = re.compile(
+    r"\b(um+|uh+|er+|ah+|you know|i mean|sort of|kind of|basically|actually)\b", re.I
 )
+LIKE_WORD = re.compile(r"\blike\b", re.I)
+
+
+def find_fillers(text: str) -> list[str]:
+    """数口语填充词。'like' 只在作口头禅时算（如 ', like,' / 'like,' ），
+    'I like coding' / 'would like to' 里的实义动词不算，避免误扣流利度。"""
+    hits = [m.group(0).lower() for m in CORE_FILLERS.finditer(text)]
+    for m in LIKE_WORD.finditer(text):
+        before = text[:m.start()].rstrip()
+        after = text[m.end():].lstrip()
+        discourse = (
+            (before.endswith(",") and after.startswith(","))
+            or after.startswith(",")
+            or (before.endswith(",") and after[:1] in ".!?")
+        )
+        if discourse:
+            hits.append("like")
+    return hits
 CONNECTORS = re.compile(
     r"\b(however|although|though|because|so that|that said|as far as|on balance|"
     r"to a large extent|for example|for instance|in other words|the main reason|"
@@ -41,7 +59,7 @@ def heuristic(text: str, sample: str = "") -> dict:
     sents = [s for s in re.split(r"(?<=[.!?])\s+", t) if len(s.strip()) > 2]
     avg_len = round(n / len(sents)) if sents else n
 
-    fillers = FILLERS.findall(t)
+    fillers = find_fillers(t)
     connectors = CONNECTORS.findall(t)
     uniq = len({w.lower() for w in words})
     long_words = len([w for w in words if len(w) >= 8])
@@ -142,11 +160,18 @@ def llm_review(question: dict, transcript: str, band_hint: str = "", uid: int | 
 {f'参考范文（只用于判断要点是否覆盖，不要照抄评分）：{sample[:600]}' if sample else ''}
 考生答案（语音转写，可能有个别识别错误，请宽容处理拼写）：
 {transcript}
-{f'考生自评目标：{band_hint}' if band_hint else ''}
+{f'考生目标分数：{band_hint}（点评和改写向这个分数靠拢）' if band_hint else ''}
 请按要求输出 JSON。"""
 
     raw = llm.chat_json(SYSTEM_PROMPT, user, uid=uid)
-    dims_raw = {k: float(raw.get(k) or 0) for k in ("fluency", "lexical", "grammar", "structure")}
+    keys = ("fluency", "lexical", "grammar", "structure")
+    missing = [k for k in keys if raw.get(k) is None]
+    if missing:
+        raise ValueError("模型返回缺少评分字段：" + "、".join(missing))
+    try:
+        dims_raw = {k: float(raw[k]) for k in keys}
+    except (TypeError, ValueError) as e:
+        raise ValueError("模型返回的评分不是数字") from e
     for k, v in dims_raw.items():
         dims_raw[k] = round(_clamp(v, 0, 9), 1)
     total = round(sum(dims_raw.values()) / 4, 1)
@@ -164,7 +189,7 @@ def llm_review(question: dict, transcript: str, band_hint: str = "", uid: int | 
         "words": len(words),
         "sentences": len(sents),
         "avgLen": round(len(words) / len(sents)) if sents else len(words),
-        "fillers": len(FILLERS.findall(text)),
+        "fillers": len(find_fillers(text)),
         "dims": [{"name": DIM_NAMES[k], "score": v} for k, v in dims_raw.items()],
         "good": good,
         "bad": bad,
@@ -175,10 +200,10 @@ def llm_review(question: dict, transcript: str, band_hint: str = "", uid: int | 
     return out
 
 
-def review(question: dict, transcript: str, uid: int | None = None) -> dict:
+def review(question: dict, transcript: str, band_hint: str = "", uid: int | None = None) -> dict:
     """先试大模型，失败则回退规则引擎，并在结果里标注原因。"""
     try:
-        return llm_review(question, transcript, uid=uid)
+        return llm_review(question, transcript, band_hint=band_hint, uid=uid)
     except Exception as e:  # noqa: BLE001
         result = heuristic(transcript, question.get("sample") or "")
         result["engine"] = "rule"

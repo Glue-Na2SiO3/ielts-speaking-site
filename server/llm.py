@@ -57,7 +57,15 @@ def chat_json(system: str, user: str, *, timeout: int | None = None, uid: int | 
         "response_format": {"type": "json_object"},
     }
     url = base_url + "/chat/completions"
-    data = _post_json(url, payload, api_key, timeout or settings.llm_timeout)
+    try:
+        data = _post_json(url, payload, api_key, timeout or settings.llm_timeout)
+    except LLMError as e:
+        # 部分 OpenAI 兼容服务不支持 response_format，被 400/422 拒绝时退回普通 JSON 提示
+        if not ("HTTP 400" in str(e) or "HTTP 422" in str(e)):
+            raise
+        payload.pop("response_format", None)
+        payload["messages"][0]["content"] += "\n只输出 JSON 对象本身，不要 Markdown 代码块。"
+        data = _post_json(url, payload, api_key, timeout or settings.llm_timeout)
 
     try:
         content = data["choices"][0]["message"]["content"]
