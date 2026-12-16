@@ -6,10 +6,7 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = BASE_DIR / "web"
-DATA_DIR = BASE_DIR / "data"
 SEED_FILE = BASE_DIR / "server" / "seed.json"
-DB_PATH = DATA_DIR / "app.db"
-AUDIO_DIR = DATA_DIR / "audio"
 
 
 def _load_dotenv() -> None:
@@ -29,6 +26,11 @@ def _load_dotenv() -> None:
 
 
 _load_dotenv()
+
+# 数据目录默认在项目下的 data/；可用 MANSHUO_DATA_DIR 指定独立目录（测试或无痕运行）
+DATA_DIR = Path(os.environ.get("MANSHUO_DATA_DIR") or (BASE_DIR / "data")).resolve()
+DB_PATH = DATA_DIR / "app.db"
+AUDIO_DIR = DATA_DIR / "audio"
 
 
 def get(key: str, default: str = "") -> str:

@@ -8,13 +8,13 @@ from __future__ import annotations
 import os
 import threading
 
-from .config import BASE_DIR
+from .config import DATA_DIR
 
 os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 
 DEFAULT_MODEL = os.environ.get("LOCAL_ASR_MODEL", "base.en")
-# 优先用仓库里自带的模型目录（离线可用）；没有才去 HuggingFace 拉
-LOCAL_DIR = BASE_DIR / "data" / "models" / "base.en"
+# 优先用数据目录里自带的模型（离线可用）；没有才去 HuggingFace 拉
+LOCAL_DIR = DATA_DIR / "models" / "base.en"
 
 
 def model_ref() -> str:
