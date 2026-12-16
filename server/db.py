@@ -10,6 +10,7 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Iterable
 
 from .config import AUDIO_DIR, DATA_DIR, DB_PATH, SEED_FILE
@@ -125,6 +126,35 @@ def connect() -> sqlite3.Connection:
     return con
 
 
+# ---------------- 录音文件清理 ----------------
+def _resolve_recording_path(raw: str) -> Path | None:
+    """录音路径优先按 AUDIO_DIR 相对路径解析；只允许删除 AUDIO_DIR 以内的文件。"""
+    if not raw:
+        return None
+    p = Path(raw)
+    if not p.is_absolute():
+        p = AUDIO_DIR / p
+    try:
+        p = p.resolve()
+        root = AUDIO_DIR.resolve()
+    except Exception:  # noqa: BLE001
+        return None
+    if p != root and root not in p.parents:
+        return None
+    return p
+
+
+def _remove_audio_files(paths: Iterable[str]) -> None:
+    for raw in paths:
+        p = _resolve_recording_path(raw)
+        if not p:
+            continue
+        try:
+            p.unlink(missing_ok=True)
+        except Exception:  # noqa: BLE001
+            pass
+
+
 # ---------------- 建库 / 迁移 ----------------
 def _has_column(con: sqlite3.Connection, table: str, col: str) -> bool:
     try:
@@ -233,9 +263,14 @@ def init_db(force_reseed: bool = False) -> dict:
         con.execute("DELETE FROM reports WHERE question_id IS NOT NULL "
                     "AND question_id NOT IN (SELECT id FROM questions)")
         con.execute("DELETE FROM answers WHERE question_id NOT IN (SELECT id FROM questions)")
+        orphan_audio = [r["path"] for r in con.execute(
+            "SELECT path FROM recordings WHERE question_id IS NOT NULL "
+            "AND question_id NOT IN (SELECT id FROM questions)"
+        ).fetchall()]
         con.execute("DELETE FROM recordings WHERE question_id IS NOT NULL "
                     "AND question_id NOT IN (SELECT id FROM questions)")
         con.commit()
+        _remove_audio_files(orphan_audio)
 
         seeded = con.execute("SELECT value FROM meta WHERE key='seeded'").fetchone()
         if force_reseed or not seeded:
@@ -389,12 +424,7 @@ def delete_user(uid: int) -> bool:
         con.execute("DELETE FROM ai WHERE user_id=?", (uid,))
         con.execute("DELETE FROM users WHERE id=?", (uid,))
 
-    for p in paths:
-        try:
-            from pathlib import Path as _P
-            _P(p).unlink(missing_ok=True)
-        except Exception:  # noqa: BLE001
-            pass
+    _remove_audio_files(paths)
     return True
 
 
@@ -529,6 +559,7 @@ def import_reports(uid: int, rows: list[dict]) -> int:
 
 
 def save_recording(uid: int, question_id: str | None, path: str, size: int, transcript: str | None) -> int:
+    """path 建议存 AUDIO_DIR 下的相对文件名，整个文件夹迁移后也能找到并清理。"""
     with _lock, session() as con:
         cur = con.execute(
             "INSERT INTO recordings(user_id,question_id,path,bytes,transcript,created_at) "
@@ -709,12 +740,18 @@ def delete_topic(uid: int, topic_id: str) -> bool:
         qids = [r["id"] for r in con.execute(
             "SELECT id FROM questions WHERE topic_id=?", (topic_id,)
         ).fetchall()]
+        paths = [r["path"] for r in con.execute(
+            "SELECT path FROM recordings WHERE user_id=? AND question_id LIKE ?",
+            (uid, topic_id + "#%"),
+        ).fetchall()]
         for qid in qids:
             con.execute("DELETE FROM reports WHERE user_id=? AND question_id=?", (uid, qid))
             con.execute("DELETE FROM recordings WHERE user_id=? AND question_id=?", (uid, qid))
         con.execute("DELETE FROM answers WHERE user_id=? AND question_id LIKE ?", (uid, topic_id + "#%"))
         con.execute("DELETE FROM questions WHERE topic_id=?", (topic_id,))
         con.execute("DELETE FROM topics WHERE id=?", (topic_id,))
+    # 事务提交后再删磁盘录音，避免回滚后文件已经没了
+    _remove_audio_files(paths)
     return True
 
 

@@ -18,7 +18,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from . import aiconf, db, scoring
 from .config import AUDIO_DIR, WEB_DIR, settings
@@ -73,12 +73,12 @@ class UserIn(BaseModel):
     name: str = Field(min_length=1, max_length=20)
 
 
-@app.get("/api/users")
+@app.get("/api/users", dependencies=[Depends(auth)])
 def list_users():
     return {"users": db.users()}
 
 
-@app.post("/api/users")
+@app.post("/api/users", dependencies=[Depends(auth)])
 def new_user(body: UserIn):
     try:
         user = db.create_user(body.name)
@@ -98,7 +98,7 @@ def rename_user(uid: int, body: UserIn, me: int = Depends(current_user)):
     return {"ok": True, "user": user}
 
 
-@app.delete("/api/users/{uid}")
+@app.delete("/api/users/{uid}", dependencies=[Depends(auth)])
 def remove_user(uid: int):
     try:
         done = db.delete_user(uid)
@@ -241,9 +241,10 @@ def get_profile(uid: int = Depends(current_user)):
     return {"profile": db.get_profile(uid), "user": db.get_user(uid)}
 
 
-@app.put("/api/profile", dependencies=[Depends(auth)])
-def put_profile(body: ProfileIn, uid: int = Depends(current_user)):
+def _profile_patch(body: ProfileIn) -> dict:
+    """只保留真正的设置字段，并校验考试日期格式。"""
     patch = body.dict(exclude_none=True)
+    patch.pop("nickname", None)
     if "exam_date" in patch:
         raw = (patch["exam_date"] or "").strip()
         if raw:
@@ -252,7 +253,12 @@ def put_profile(body: ProfileIn, uid: int = Depends(current_user)):
             except ValueError:
                 raise HTTPException(status_code=400, detail="考试日期要写成 2026-05-16 这种格式") from None
         patch["exam_date"] = raw
-    return {"ok": True, "profile": db.save_profile(uid, patch)}
+    return patch
+
+
+@app.put("/api/profile", dependencies=[Depends(auth)])
+def put_profile(body: ProfileIn, uid: int = Depends(current_user)):
+    return {"ok": True, "profile": db.save_profile(uid, _profile_patch(body))}
 
 
 # ---------------- 题库：导入 / 导出 / 模板 ----------------
@@ -467,7 +473,10 @@ async def practice(
     if not db.question(question_id):
         raise HTTPException(status_code=404, detail="题目不存在")
 
-    suffix = Path(audio.filename or "take.webm").suffix or ".webm"
+    allowed_suffix = {".webm", ".ogg", ".oga", ".mp3", ".wav", ".m4a", ".mp4", ".aac", ".flac"}
+    suffix = Path(audio.filename or "take.webm").suffix.lower()
+    if suffix not in allowed_suffix:
+        suffix = ".webm"
     name = f"{question_id.replace('#', '_')}_{int(time.time())}_{uuid.uuid4().hex[:6]}{suffix}"
     target = AUDIO_DIR / name
     size = 0
@@ -479,6 +488,9 @@ async def practice(
                 target.unlink(missing_ok=True)
                 raise HTTPException(status_code=413, detail="录音超过 25MB")
             fh.write(chunk)
+    if size == 0:
+        target.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="录音是空的，请重新录一遍")
 
     transcript, asr_error, speech = None, None, None
     if aiconf.asr_local_on(aiconf.load(uid)):
@@ -498,7 +510,7 @@ async def practice(
         except Exception as e:  # noqa: BLE001
             asr_error = str(e)[:200]
 
-    rid = db.save_recording(uid, question_id, str(target), size, transcript)
+    rid = db.save_recording(uid, question_id, name, size, transcript)
     return {
         "ok": True,
         "recording_id": rid,
@@ -581,12 +593,21 @@ def restore(body: RestoreIn, uid: int = Depends(current_user)):
     n = 0
     for qid, item in (body.answers or {}).items():
         content = (item or {}).get("content") if isinstance(item, dict) else None
-        if not content or not db.question(qid):
+        if not isinstance(content, str) or not db.question(qid):
+            continue
+        content = content[:20000]
+        # 与 PUT /api/answers 同口径：去了标签没有任何英文词的不恢复
+        if count_words(content) == 0:
             continue
         db.save_answer(uid, qid, content)
         n += 1
     if body.profile:
-        db.save_profile(uid, body.profile)
+        allowed = {k: v for k, v in body.profile.items() if k in ("exam_date", "target_band", "daily_goal")}
+        try:
+            prof = ProfileIn(**allowed)
+        except ValidationError:
+            raise HTTPException(status_code=400, detail="备份里的设置格式不对") from None
+        db.save_profile(uid, _profile_patch(prof))
     reps = db.import_reports(uid, body.reports or [])
     return {"ok": True, "restored": n, "reports": reps, "stats": db.stats(uid)}
 
