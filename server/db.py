@@ -9,7 +9,7 @@ import json
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
@@ -591,9 +591,26 @@ def stats(uid: int) -> dict:
                 "questions": qstats["total"] or 0,
                 "answered": qstats["done"] or 0,
             }
-        out["reports"] = con.execute(
-            "SELECT COUNT(*) c FROM reports WHERE user_id=?", (uid,)
-        ).fetchone()["c"]
+        # 今日进度 / 连续打卡 / 平均分：学习仪表盘用
+        today = datetime.now().astimezone().date()
+        today_s = today.isoformat()
+        rows = con.execute(
+            "SELECT question_id, total, created_at FROM reports WHERE user_id=?", (uid,)
+        ).fetchall()
+        today_rows = [r for r in rows if (r["created_at"] or "")[:10] == today_s]
+        dates = {(r["created_at"] or "")[:10] for r in rows if r["created_at"]}
+        cursor = today if today_s in dates else today - timedelta(days=1)
+        streak = 0
+        while cursor.isoformat() in dates:
+            streak += 1
+            cursor -= timedelta(days=1)
+        totals = [float(r["total"]) for r in rows if r["total"] is not None]
+        out["reports"] = len(rows)
+        out["today"] = len({r["question_id"] for r in today_rows if r["question_id"]})
+        out["reviews_today"] = len(today_rows)
+        out["streak"] = streak
+        out["avg_total"] = round(sum(totals) / len(totals), 1) if totals else None
+        out["last_report_at"] = max((r["created_at"] for r in rows if r["created_at"]), default=None)
         return out
     finally:
         con.close()

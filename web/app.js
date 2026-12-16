@@ -12,6 +12,8 @@ let ME = null;
 
 /* 每题的历史分数（服务端 reports），用于显示「上次 x.x 分」 */
 const HIST = {};
+/* 服务端 /api/stats 的最近一次结果（今日进度、连续打卡、平均分） */
+let SERVER_STATS = null;
 
 function loadStore() {
   try {
@@ -121,6 +123,7 @@ async function boot() {
 
     const s = await apiGet('/api/state');
     ME = s.user || null;
+    SERVER_STATS = s.stats || null;
     paintUserChip();
     Object.keys(HIST).forEach(k => delete HIST[k]);
     (s.reports || []).forEach(r => {
@@ -639,11 +642,41 @@ function renderNav() {
   });
 }
 
+function localDateKey(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/* 今日目标进度条用：在线取服务端统计，离线按内存里的历史记录估算 */
+function todayStats() {
+  const st = (API.on && SERVER_STATS) ? SERVER_STATS : {};
+  const goal = Number(PROF.daily_goal || 0);
+  const hasServer = API.on && SERVER_STATS && SERVER_STATS.today != null;
+  let practiced = hasServer ? Number(st.today) || 0 : 0;
+  let reviews = hasServer ? Number(st.reviews_today) || 0 : 0;
+  if (!hasServer) {
+    const key = localDateKey();
+    const seen = new Set();
+    Object.keys(HIST).forEach(qid => (HIST[qid] || []).forEach(r => {
+      const d = new Date(r.created_at);
+      if (!isNaN(d) && localDateKey(d) === key) { reviews++; seen.add(qid); }
+    }));
+    practiced = seen.size;
+  }
+  return {
+    practiced, reviews, goal,
+    streak: Number(st.streak) || 0,
+    avg: st.avg_total != null ? Number(st.avg_total) : null,
+  };
+}
+
 function renderStats() {
   const s1 = topicStats(PART1);
   const s2 = p2Stats();
   const s3 = topicStats(PART3);
   const pct = (a, b) => (b ? Math.round(a / b * 100) : 0);
+  const ts = todayStats();
+  const todayPct = ts.goal ? Math.min(100, Math.round(ts.practiced / ts.goal * 100)) : 0;
+  const goalReached = ts.goal > 0 && ts.practiced >= ts.goal;
 
   const box = $('#stats');
   box.innerHTML = `
@@ -702,7 +735,29 @@ function renderStats() {
         </div>
       </div>
     </div>
+
+    <div class="today-strip">
+      <div class="today-main">
+        <div class="today-title">
+          <span>今日目标</span>
+          <span>${goalReached ? '已达成 ✓' : (ts.goal ? `还差 ${Math.max(0, ts.goal - ts.practiced)} 题` : '未设每日目标')}</span>
+        </div>
+        <div class="today-progress"><i style="width:${todayPct}%"></i></div>
+      </div>
+      <div class="today-cell"><div class="k">今天已练</div><div class="v">${ts.practiced}${ts.goal ? ' / ' + ts.goal : ''} 题</div></div>
+      <div class="today-cell"><div class="k">今日复盘</div><div class="v">${ts.reviews} 次</div></div>
+      <div class="today-cell"><div class="k">连续打卡</div><div class="v">${ts.streak} 天</div></div>
+      <div class="today-cell"><div class="k">平均分</div><div class="v">${ts.avg != null ? ts.avg.toFixed(1) : '—'}</div></div>
+    </div>
   `;
+}
+
+async function refreshStats() {
+  if (!API.on) { renderStats(); return; }
+  try {
+    SERVER_STATS = await apiGet('/api/stats');
+  } catch (e) { /* 保留上一次统计，不打断当前界面 */ }
+  renderStats();
 }
 
 /* ---------------- 主渲染 ---------------- */
@@ -1326,6 +1381,7 @@ function renderPracticeModal() {
       } catch (e) {
         p.report = analyze(text, p.sample);
         p.report.engine = 'rule';
+        p.report.fallback_reason = '后端未响应，已在本机按规则评分';
         toast('后端未响应，已切回本地规则评分');
       }
       /* 评分期间用户可能已经关掉浮层，不再继续更新界面 */
@@ -1338,6 +1394,7 @@ function renderPracticeModal() {
       });
       p.stage = 'report';
       renderPracticeModal();
+      refreshStats();
     };
     return;
   }
@@ -1977,13 +2034,7 @@ function closeSettings() {
 }
 
 function todayCount() {
-  const d = new Date();
-  const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  let n = 0;
-  Object.values(HIST).forEach(arr => arr.forEach(r => {
-    if (r.created_at && String(r.created_at).slice(0, 10) === key) n++;
-  }));
-  return n;
+  return todayStats().practiced;
 }
 
 function renderSettings() {
@@ -1992,7 +2043,7 @@ function renderSettings() {
   const goals = [1, 2, 3, 5, 8, 10];
   box.innerHTML = `
     <div class="modal-head">
-      <span class="modal-title">我的设置<span class="ai-badge-cur">${PROF.exam_date ? '距考试 ' + examDaysLeft() + ' 天' : '还没设考试日期'}</span></span>
+      <span class="modal-title">我的设置<span class="ai-badge-cur">${examBadgeText()}</span></span>
       <button class="modal-close" id="setClose">×</button>
     </div>
     <div class="ai-body">
@@ -2019,7 +2070,7 @@ function renderSettings() {
 
       <div class="hint">改名只改显示名字，练习记录跟着人走；换人点左下角名字。</div>
 
-      <div class="hint" style="margin-top:4px">今天已经练了 ${todayCount()} 题${PROF.daily_goal ? ' / 目标 ' + PROF.daily_goal + ' 题' : ''}${PROF.daily_goal && todayCount() >= PROF.daily_goal ? ' · 今日目标达成 ✓' : ''}。</div>
+      <div class="hint" style="margin-top:4px">今天已经练了 ${todayCount()} 题${PROF.daily_goal ? ' / 目标 ' + PROF.daily_goal + ' 题' : ''}${PROF.daily_goal && todayCount() >= PROF.daily_goal ? ' · 今日目标达成 ✓' : ''}（同一道题多次复盘只算 1 题）。</div>
 
       <div class="ai-sep"></div>
       <div class="ai-sec-title"><span>我的数据</span></div>
@@ -2106,8 +2157,9 @@ function renderSettings() {
       });
       status(`恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘`, 'ok');
       const s = await apiGet('/api/state');
+      SERVER_STATS = s.stats || SERVER_STATS;
       const flat = {};
-      Object.keys(s.answers || {}).forEach(k => { flat[k] = s.answers[k].content; });
+      Object.keys(s.answers || {}).forEach(k => { flat[k] = sanitizeAnswerHTML(s.answers[k].content || ''); });
       store.answers = Object.assign({}, store.answers, flat);
       saveStore();
       Object.keys(HIST).forEach(k => delete HIST[k]);
@@ -2127,11 +2179,18 @@ function renderSettings() {
 }
 
 function examDaysLeft() {
-  if (!PROF.exam_date) return '—';
+  if (!PROF.exam_date) return null;
   const exam = new Date(PROF.exam_date + 'T00:00:00');
   const d = new Date();
-  const diff = Math.ceil((exam - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
-  return diff;
+  return Math.ceil((exam - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+}
+
+function examBadgeText() {
+  const n = examDaysLeft();
+  if (n == null) return '还没设考试日期';
+  if (n > 0) return `距考试 ${n} 天`;
+  if (n === 0) return '考试就是今天';
+  return `考试已过 ${Math.abs(n)} 天`;
 }
 
 function downloadJSON(obj, name) {
@@ -2286,6 +2345,7 @@ function renderBank() {
         questions: t.questions || t.qs || []
       })));
       paintBankDot();
+      if (r.stats) SERVER_STATS = r.stats;
       renderBank();
       render();
       status(`导入成功：${r.count} 个主题`, 'ok');
@@ -2304,7 +2364,8 @@ function renderBank() {
         return;
       }
       try {
-        await apiSend('DELETE', '/api/topics/' + encodeURIComponent(id));
+        const delRes = await apiSend('DELETE', '/api/topics/' + encodeURIComponent(id));
+        if (delRes && delRes.stats) SERVER_STATS = delRes.stats;
         const arrs = [PART1, PART2, PART3];
         arrs.forEach(arr => {
           for (let i = arr.length - 1; i >= 0; i--) if (arr[i].id === id) arr.splice(i, 1);

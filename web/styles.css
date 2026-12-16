@@ -142,6 +142,14 @@ body{
 .stat-sub .k{font-size:10px;color:var(--ink-3);letter-spacing:.06em;}
 .stat-sub .v{font-size:10.5px;color:var(--ink-2);margin-top:3px;}
 .stat-sub .bar{margin-top:6px;}
+.today-strip{grid-column:1/-1;display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:12px 16px;border:1px solid var(--line);border-radius:var(--radius);background:linear-gradient(135deg,rgba(252,250,243,.95),rgba(248,245,234,.85));box-shadow:var(--shadow);}
+.today-main{flex:1 1 190px;min-width:170px;}
+.today-title{font-family:var(--serif);font-size:13px;letter-spacing:.04em;display:flex;justify-content:space-between;gap:8px;}
+.today-title span:last-child{font-family:var(--sans);font-size:10px;color:var(--sage);letter-spacing:.02em;}
+.today-progress{height:6px;border-radius:999px;background:var(--bg-2);overflow:hidden;margin-top:8px;border:1px solid var(--line-soft);}
+.today-progress i{display:block;height:100%;background:linear-gradient(90deg,var(--sage-soft),var(--sage));border-radius:999px;transition:width .3s ease;}
+.today-cell .k{font-size:10px;color:var(--ink-3);letter-spacing:.06em;}
+.today-cell .v{font-family:var(--serif);font-size:13px;color:var(--ink);margin-top:2px;white-space:nowrap;}
 
 /* 内容面板 */
 .work{display:grid;grid-template-columns:334px minmax(0,1fr);gap:14px;align-items:stretch;
