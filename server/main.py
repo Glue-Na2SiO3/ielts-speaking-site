@@ -25,7 +25,7 @@ from . import aiconf, db, scoring
 from .config import AUDIO_DIR, WEB_DIR, settings
 from .textutil import count_words, plain_text
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="1.2.0")
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="1.3.0")
 
 app.add_middleware(
     CORSMiddleware,
