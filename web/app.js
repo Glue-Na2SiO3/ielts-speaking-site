@@ -418,6 +418,15 @@ const el = (tag, cls, html) => {
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const stripTags = (h) => String(h || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ');
 
+/* 富文本答案 -> 干净可导出的纯文本（保留换行） */
+function answerPlainText(html) {
+  const box = document.createElement('div');
+  box.innerHTML = sanitizeAnswerHTML(html || '');
+  box.querySelectorAll('p,div,li,blockquote').forEach(n => n.appendChild(document.createTextNode('\n')));
+  box.querySelectorAll('br').forEach(n => n.replaceWith(document.createTextNode('\n')));
+  return (box.textContent || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 /* 答案富文本白名单：只保留编辑/高亮会用到的标签和 class，挡掉粘贴进来的脚本、图片、外链样式等 */
 const ANSWER_TAGS = new Set(['P', 'BR', 'DIV', 'SPAN', 'MARK', 'B', 'STRONG', 'EM', 'I', 'U', 'UL', 'OL', 'LI', 'BLOCKQUOTE']);
 const ANSWER_DROP = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'FRAME', 'OBJECT', 'EMBED', 'IMG', 'SVG', 'MATH', 'LINK', 'META', 'BASE', 'FORM', 'INPUT', 'BUTTON', 'TEXTAREA', 'SELECT', 'AUDIO', 'VIDEO', 'CANVAS', 'TEMPLATE', 'NOSCRIPT']);
@@ -767,6 +776,13 @@ function renderPracticeView() {
   const shown = filteredList(list);
   const isP2 = kind === 'p2';
 
+  /* 搜索/筛选后当前选中的主题不在结果里时，自动跟到第一条结果，避免左右两栏对不上 */
+  if (shown.length && !shown.includes(list[st.topic])) {
+    st.topic = list.indexOf(shown[0]);
+    if (!isP2) st.qi = 0;
+    state.editing = false;
+  }
+
   /* --- 左：目录 --- */
   const left = el('div', 'panel');
   const qTotal = isP2 ? list.length : list.reduce((n, t) => n + t.qs.length, 0);
@@ -776,13 +792,14 @@ function renderPracticeView() {
      <button class="rand-btn" id="randBtn" type="button" title="随机抽一题开始练">随机一题</button>`));
   const rb = left.querySelector('#randBtn');
   if (rb) rb.onclick = () => {
-    if (!list.length) return;
-    const ti = Math.floor(Math.random() * list.length);
-    st.topic = ti;
-    if (!isP2) st.qi = Math.floor(Math.random() * list[ti].qs.length);
+    /* 从当前搜索结果/状态筛选后的列表里抽，而不是无视筛选在全库里抽 */
+    if (!shown.length) { toast('当前筛选下没有可抽的题'); return; }
+    const pick = shown[Math.floor(Math.random() * shown.length)];
+    st.topic = list.indexOf(pick);
+    if (!isP2) st.qi = Math.floor(Math.random() * pick.qs.length);
     state.editing = false;
     render();
-    toast('抽到：' + list[ti].name + (isP2 ? '' : ` · 第 ${st.qi + 1} 题`));
+    toast('抽到：' + pick.name + (isP2 ? '' : ` · 第 ${st.qi + 1} 题`));
   };
 
   const filters = el('div', 'filters');
@@ -793,16 +810,15 @@ function renderPracticeView() {
       ${state.search ? '<button class="search-clear" id="searchClear" type="button" title="清空搜索">×</button>' : ''}
     </label>
     <div class="selects">
-      <select id="catSel">
-        <option value="all">所有类别</option>
-        <option value="p1">Part 1</option>
-        <option value="p2">Part 2</option>
-        <option value="p3">Part 3</option>
+      <select id="catSel" title="切换 Part" aria-label="切换 Part">
+        <option value="part1" ${state.view === 'part1' ? 'selected' : ''}>Part 1</option>
+        <option value="part2" ${state.view === 'part2' ? 'selected' : ''}>Part 2</option>
+        <option value="part3" ${state.view === 'part3' ? 'selected' : ''}>Part 3</option>
       </select>
-      <select id="statusSel">
-        <option value="all">全部状态</option>
-        <option value="done">已练习</option>
-        <option value="todo">未练习</option>
+      <select id="statusSel" title="按练习状态筛选" aria-label="按练习状态筛选">
+        <option value="all" ${state.status === 'all' ? 'selected' : ''}>全部状态</option>
+        <option value="done" ${state.status === 'done' ? 'selected' : ''}>已练习</option>
+        <option value="todo" ${state.status === 'todo' ? 'selected' : ''}>未练习</option>
       </select>
     </div>`;
   left.appendChild(filters);
@@ -867,7 +883,7 @@ function renderQPanel(topic, st) {
     <div class="answer-head">
       <div class="answer-title">第 ${qi + 1} 题 · ${saved ? '英文答案' : '参考范文'}
         <span>${esc(topic.name)}</span>${saved ? '' : '<span class="demo-tag">还没写自己的 · 点「编辑答案」改成你的</span>'}
-        ${past.length ? `<span class="hist-tag">上次 ${past[0].total.toFixed(1)} 分 · 共练 ${past.length} 次</span>` : ''}
+        ${past.length ? `<span class="hist-tag">上次 ${Number(past[0].total).toFixed(1)} 分 · 共练 ${past.length} 次</span>` : ''}
       </div>
       <div class="answer-tools">
         <span class="saved-flag" id="savedFlag">${saved ? '✓ ' + savedLabel() : ''}</span>
@@ -1022,11 +1038,12 @@ function applyHighlight(kind) {
 function renderPart2Panel(topic) {
   const saved = hasAnswer(topic.id, 0);
   const html = sanitizeAnswerHTML(getAnswer(topic.id, 0));
+  const past = HIST[answerKey(topic.id, 0)] || [];
 
   const box = el('div');
   box.innerHTML = `
     <div class="answer-head">
-      <div class="answer-title">话题卡 · ${saved ? '英文答案' : '参考范文'}<span>${esc(topic.name)}</span>${saved ? '' : '<span class="demo-tag">还没写自己的 · 点「编辑答案」改成你的</span>'}</div>
+      <div class="answer-title">话题卡 · ${saved ? '英文答案' : '参考范文'}<span>${esc(topic.name)}</span>${saved ? '' : '<span class="demo-tag">还没写自己的 · 点「编辑答案」改成你的</span>'}${past.length ? `<span class="hist-tag">上次 ${Number(past[0].total).toFixed(1)} 分 · 共练 ${past.length} 次</span>` : ''}</div>
       <div class="answer-tools">
         <span class="saved-flag">${saved ? '✓ ' + savedLabel() : ''}</span>
         <button class="btn ghost" id="playBtn">▶ 听示范</button>
@@ -1534,21 +1551,28 @@ function analyze(text, sample) {
 /* ---------------- 导出 ---------------- */
 function exportText() {
   const { list, st, kind } = currentData();
+  const t = list[st.topic];
+  if (!t) { toast('当前没有可导出的话题'); return; }
   let out = '';
   if (kind === 'p2') {
-    const t = list[st.topic];
-    out = `${t.name}\n${t.cue}\n- ` + t.bullets.join('\n- ') + '\n\n' + t.a;
+    const mine = answerPlainText(getAnswer(t.id, 0));
+    out = `${t.name}${t.en ? ' · ' + t.en : ''}\n${t.cue}\n\nYou should say:\n- ` +
+      (t.bullets || []).join('\n- ') + `\n\n参考范文：\n${String(t.a || '').trim()}\n`;
+    if (mine) out += `\n我的答案：\n${mine}\n`;
   } else {
-    const t = list[st.topic];
-    out = `${t.name} · ${t.en}\n\n` + t.qs.map((q, i) => `${i + 1}. ${q.zh}\n   ${q.en}\n   ${q.a}`).join('\n\n');
+    out = `${t.name}${t.en ? ' · ' + t.en : ''}\n\n` + t.qs.map((q, i) => {
+      const mine = answerPlainText(getAnswer(t.id, i));
+      return `${i + 1}. ${q.zh}\n   ${q.en}\n   参考范文：${String(q.a || '').trim()}\n` +
+        (mine ? `   我的答案：${mine.replace(/\n/g, '\n   ')}\n` : '');
+    }).join('\n');
   }
   const blob = new Blob([out], { type: 'text/plain;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `题目文本-${(list[st.topic].name || 'topic')}.txt`;
+  a.download = `题目文本-${(t.name || 'topic')}.txt`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-  toast('已导出当前主题题目文本');
+  toast('已导出当前话题（含我的答案）');
 }
 
 /* 导出全部答案：优先走服务端，拿不到就用浏览器里存的 */
@@ -1820,7 +1844,7 @@ function mergeBankTopics(list) {
     const part = Number(t.part);
     const arr = part === 1 ? PART1 : part === 2 ? PART2 : PART3;
     if (!arr || arr.some(x => x.id === t._id)) return;
-    const topic = { id: t._id, name: t.name, en: t.en || '', custom: true };
+    const topic = { id: t._id, name: t.name, en: t.en || '', part, custom: true };
     if (part === 2) {
       topic.cue = t.cue || t.name;
       topic.bullets = t.bullets || [];
@@ -1837,6 +1861,12 @@ function mergeBankTopics(list) {
 function paintBankDot() {
   const dot = document.getElementById('bankDot');
   if (dot) dot.classList.toggle('on', BANK.length > 0);
+}
+
+/* 自建主题 id 形如 u{uid}c{part}-{序号}；兼容旧格式 c{part}-xx */
+function customPartOf(id) {
+  const m = /^u\d+c([123])-/.exec(String(id || '')) || /^c([123])-/.exec(String(id || ''));
+  return m ? Number(m[1]) : 1;
 }
 
 function openSettings() {
@@ -2089,9 +2119,9 @@ function renderBank() {
       <div id="bkList" style="max-height:220px;overflow:auto">
         ${mine ? BANK.map(t => `
           <div class="bk-row">
-            <span class="bk-part">Part ${t.id.startsWith('c2') ? 2 : t.id.startsWith('c3') ? 3 : 1}</span>
+            <span class="bk-part">Part ${Number(t.part) || customPartOf(t.id)}</span>
             <span class="bk-name">${esc(t.name)}</span>
-            <span class="bk-count">${(t.qs || []).length} 题</span>
+            <span class="bk-count">${(t.qs || []).length} ${Number(t.part) === 2 ? '篇' : '题'}</span>
             <button class="ai-btn bk-del" data-id="${t.id}" type="button">删除</button>
           </div>`).join('') : '<div class="hint">还没有导入过，内置的 89 道题不受影响。</div>'}
       </div>
@@ -2239,8 +2269,9 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', (e) => {
   if (e.target.id === 'statusSel') { state.status = e.target.value; render(); }
-  if (e.target.id === 'catSel' && e.target.value !== 'all') {
+  if (e.target.id === 'catSel') {
     state.view = e.target.value;
+    state.editing = false;
     render();
   }
 });
