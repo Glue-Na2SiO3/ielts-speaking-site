@@ -1393,6 +1393,7 @@ function renderPracticeModal() {
           <button class="btn primary" id="startBtn">开始计时并录音</button>
           <button class="btn ghost" id="skipBtn">跳过录音，直接复盘</button>
         </div>
+        <div class="hint-line" style="margin-top:12px">快捷键：空格 / 回车开始 · Esc 关闭（输入框内不触发）</div>
       </div>`;
     $('#mClose').onclick = closePractice;
     $('#startBtn').onclick = () => startPracticeTimer();
@@ -1804,6 +1805,19 @@ async function finishSpeaking() {
   await runAsr(p);
   p.asrBusy = false;
 }
+
+/* 练习浮层键盘快捷键：空格/回车 开始计时、跳到作答、结束作答；焦点在按钮/输入框时不拦截 */
+document.addEventListener('keydown', (e) => {
+  if (e.key !== ' ' && e.key !== 'Enter') return;
+  const p = practiceState;
+  if (!p || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target;
+  if (t && t.closest && t.closest('button, a, input, textarea, select, [contenteditable="true"]')) return;
+  if (document.getElementById('loginOverlay')?.classList.contains('show')) return;
+  if (p.stage === 'ready') { e.preventDefault(); startPracticeTimer(); }
+  else if (p.stage === 'running' && p.phase === 'prep') { e.preventDefault(); beginSpeaking(); }
+  else if (p.stage === 'running' && p.phase === 'speak') { e.preventDefault(); finishSpeaking(); }
+});
 
 let recToken = 0;   // 每次开始/停止录音自增，作废还没返回的麦克风授权请求
 
