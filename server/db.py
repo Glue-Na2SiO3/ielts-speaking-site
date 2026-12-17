@@ -97,6 +97,13 @@ CREATE TABLE IF NOT EXISTS ai(
   user_id INTEGER PRIMARY KEY,
   data    TEXT
 );
+
+CREATE TABLE IF NOT EXISTS favorites(
+  user_id     INTEGER NOT NULL,
+  question_id TEXT NOT NULL,
+  created_at  TEXT,
+  PRIMARY KEY(user_id, question_id)
+);
 """
 
 # 索引单独一步：旧库的 reports/recordings 还没有 user_id 列，
@@ -335,6 +342,7 @@ def _cleanup_orphans(con: sqlite3.Connection) -> None:
     ).fetchall()]
     con.execute("DELETE FROM recordings WHERE question_id IS NOT NULL "
                 "AND question_id NOT IN (SELECT id FROM questions)")
+    con.execute("DELETE FROM favorites WHERE question_id NOT IN (SELECT id FROM questions)")
     con.commit()
     _remove_audio_files(orphan_audio)
 
@@ -474,6 +482,7 @@ def delete_user(uid: int) -> bool:
         con.execute("DELETE FROM answers WHERE user_id=?", (uid,))
         con.execute("DELETE FROM reports WHERE user_id=?", (uid,))
         con.execute("DELETE FROM recordings WHERE user_id=?", (uid,))
+        con.execute("DELETE FROM favorites WHERE user_id=?", (uid,))
         con.execute("DELETE FROM ai WHERE user_id=?", (uid,))
         con.execute("DELETE FROM users WHERE id=?", (uid,))
 
@@ -845,6 +854,31 @@ def save_profile(uid: int, patch: dict) -> dict:
     return data
 
 
+# ---------------- 重点题收藏 ----------------
+def favorites(uid: int) -> list[str]:
+    con = connect()
+    try:
+        rows = con.execute(
+            "SELECT question_id FROM favorites WHERE user_id=? ORDER BY created_at, question_id", (uid,)
+        ).fetchall()
+        return [r["question_id"] for r in rows]
+    finally:
+        con.close()
+
+
+def add_favorite(uid: int, question_id: str) -> None:
+    with _lock, session() as con:
+        con.execute(
+            "INSERT OR IGNORE INTO favorites(user_id,question_id,created_at) VALUES(?,?,?)",
+            (uid, question_id, now()),
+        )
+
+
+def remove_favorite(uid: int, question_id: str) -> None:
+    with _lock, session() as con:
+        con.execute("DELETE FROM favorites WHERE user_id=? AND question_id=?", (uid, question_id))
+
+
 # ---------------- 自定义题库 ----------------
 def custom_topic_id(con: sqlite3.Connection, part: int, uid: int) -> str:
     prefix = f"u{uid}c{part}-"
@@ -914,6 +948,7 @@ def delete_topic(uid: int, topic_id: str) -> bool:
             con.execute("DELETE FROM reports WHERE user_id=? AND question_id=?", (uid, qid))
             con.execute("DELETE FROM recordings WHERE user_id=? AND question_id=?", (uid, qid))
         con.execute("DELETE FROM answers WHERE user_id=? AND question_id LIKE ?", (uid, topic_id + "#%"))
+        con.execute("DELETE FROM favorites WHERE user_id=? AND question_id LIKE ?", (uid, topic_id + "#%"))
         con.execute("DELETE FROM questions WHERE topic_id=?", (topic_id,))
         con.execute("DELETE FROM topics WHERE id=?", (topic_id,))
     # 事务提交后再删磁盘录音，避免回滚后文件已经没了

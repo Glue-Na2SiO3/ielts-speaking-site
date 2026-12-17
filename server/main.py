@@ -234,6 +234,7 @@ def state(uid: int = Depends(current_user)):
         "user": user,
         "answers": db.all_answers(uid),
         "reports": db.all_reports(uid, 50),
+        "favorites": db.favorites(uid),
         "stats": db.stats(uid),
         "server": {"llm": aiconf.llm_ready(aiconf.load(uid)), "asr": aiconf.asr_ready(aiconf.load(uid))},
     }
@@ -462,6 +463,21 @@ def put_answer(question_id: str, body: AnswerIn, uid: int = Depends(current_user
 @app.delete("/api/answers/{question_id}", dependencies=[Depends(auth)])
 def del_answer(question_id: str, uid: int = Depends(current_user)):
     return db.delete_answer(uid, question_id)
+
+
+# ---------------- 重点题收藏 ----------------
+@app.put("/api/favorites/{question_id}", dependencies=[Depends(auth)])
+def put_favorite(question_id: str, uid: int = Depends(current_user)):
+    if not db.question(question_id):
+        raise HTTPException(status_code=404, detail="题目不存在")
+    db.add_favorite(uid, question_id)
+    return {"ok": True, "question_id": question_id, "favorite": True}
+
+
+@app.delete("/api/favorites/{question_id}", dependencies=[Depends(auth)])
+def del_favorite(question_id: str, uid: int = Depends(current_user)):
+    db.remove_favorite(uid, question_id)
+    return {"ok": True, "question_id": question_id, "favorite": False}
 
 
 # ---------------- 复盘 ----------------
