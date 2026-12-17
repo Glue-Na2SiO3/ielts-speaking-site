@@ -12,11 +12,13 @@ import mimetypes
 import shutil
 import time
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
@@ -26,8 +28,24 @@ from . import aiconf, db, scoring
 from .config import AUDIO_DIR, WEB_DIR, settings
 from .textutil import count_words, plain_text
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="1.4.0")
+MAX_AUDIO_BYTES = 25 * 1024 * 1024
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    counts = db.init_db()
+    cfg = aiconf.load()
+    print(f"[db] 题库已就绪：{counts['topics']} 个主题 / {counts['questions']} 道题", flush=True)
+    print(f"[llm] {cfg['provider']} / {cfg['model']} " +
+          ("已启用" if aiconf.llm_ready(cfg) else "未填密钥，复盘走本地规则引擎"), flush=True)
+    print(f"[asr] {'已启用 ' + cfg['asr_model'] if aiconf.asr_ready(cfg) else '未启用，录音只保存不转写'}",
+          flush=True)
+    yield
+
+
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="1.4.0", lifespan=lifespan)
+
+app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -35,17 +53,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-MAX_AUDIO_BYTES = 25 * 1024 * 1024
 
-
-@app.on_event("startup")
-def _startup() -> None:
-    counts = db.init_db()
-    cfg = aiconf.load()
-    print(f"[db] 题库已就绪：{counts['topics']} 个主题 / {counts['questions']} 道题")
-    print(f"[llm] {cfg['provider']} / {cfg['model']} " +
-          ("已启用" if aiconf.llm_ready(cfg) else "未填密钥，复盘走本地规则引擎"))
-    print(f"[asr] {'已启用 ' + cfg['asr_model'] if aiconf.asr_ready(cfg) else '未启用，录音只保存不转写'}")
+@app.middleware("http")
+async def security_headers(request, call_next):
+    """基础安全响应头；接口数据一律不缓存。"""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 
 def auth(x_access_token: str | None = Header(default=None, alias="X-Access-Token"),
