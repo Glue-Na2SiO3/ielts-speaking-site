@@ -288,7 +288,8 @@ async function showLogin(message) {
   const purgeLocal = id => {
     const marks = [
       'manshuo.speaking.v1.' + id, 'manshuo.profile.' + id,
-      'manshuo.examDate.' + id, 'manshuo.pending.v1.' + id
+      'manshuo.examDate.' + id, 'manshuo.pending.v1.' + id,
+      'manshuo.pos.v1.' + id
     ];
     try {
       Object.keys(localStorage).forEach(k => {
@@ -467,6 +468,28 @@ const state = {
   status: 'all',
   editing: false
 };
+
+/* 每个用户记住上次看到哪个 Part / 主题 / 题号，下次打开接着学 */
+function savePos() {
+  try {
+    localStorage.setItem(scopedKey('manshuo.pos.v1'), JSON.stringify({
+      view: state.view, p1: state.p1, p2: state.p2, p3: state.p3, notesTab: state.notesTab
+    }));
+  } catch (e) {}
+}
+(function restorePos() {
+  try {
+    const raw = localStorage.getItem(scopedKey('manshuo.pos.v1'));
+    if (!raw) return;
+    const p = JSON.parse(raw) || {};
+    if (['part1', 'part2', 'part3', 'notes', 'exp'].includes(p.view)) state.view = p.view;
+    if (['part1', 'part2', 'part3'].includes(p.notesTab)) state.notesTab = p.notesTab;
+    const int = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
+    if (p.p1 && int(p.p1.topic, 0, 500) != null && int(p.p1.qi, 0, 100) != null) state.p1 = { topic: p.p1.topic, qi: p.p1.qi };
+    if (p.p2 && int(p.p2.topic, 0, 500) != null) state.p2 = { topic: p.p2.topic };
+    if (p.p3 && int(p.p3.topic, 0, 500) != null && int(p.p3.qi, 0, 100) != null) state.p3 = { topic: p.p3.topic, qi: p.p3.qi };
+  } catch (e) { /* 损坏就按默认位置 */ }
+})();
 
 /* 考试日期由用户自己设，存在浏览器里（按用户隔离）；没设就显示「设置考试日期」 */
 let examDate = localStorage.getItem(examKey()) || '';
@@ -648,7 +671,7 @@ function renderNav() {
     a.innerHTML = `<span class="nav-num">${n.num}</span>
       <span class="nav-txt"><span class="nav-title">${n.title}</span><span class="nav-sub">${n.sub}</span></span>
       <span class="nav-arrow">↗</span>`;
-    a.onclick = () => { state.view = n.id; state.editing = false; render(); };
+    a.onclick = () => { state.view = n.id; state.editing = false; render(); savePos(); };
     nav.appendChild(a);
   });
 }
@@ -794,7 +817,7 @@ function renderNotes() {
   const tabs = el('div', 'notes-tabs');
   keys.forEach(k => {
     const t = el('div', 'tab' + (state.notesTab === k ? ' active' : ''), NOTES[k].label);
-    t.onclick = () => { state.notesTab = k; render(); };
+    t.onclick = () => { state.notesTab = k; render(); savePos(); };
     tabs.appendChild(t);
   });
   wrap.appendChild(tabs);
@@ -921,6 +944,7 @@ function renderPracticeView() {
     if (!isP2) st.qi = Math.floor(Math.random() * pick.qs.length);
     state.editing = false;
     render();
+    savePos();
     toast('抽到：' + pick.name + (isP2 ? '' : ` · 第 ${st.qi + 1} 题`));
   };
 
@@ -969,6 +993,7 @@ function renderPracticeView() {
       if (!isP2) st.qi = 0;
       state.editing = false;
       render();
+      savePos();
     };
     listBox.appendChild(row);
   });
@@ -1072,8 +1097,8 @@ function renderQPanel(topic, st) {
   }
 
   // 事件
-  $('#prevQ', box).onclick = () => { st.qi = qi - 1; state.editing = false; render(); };
-  $('#nextQ', box).onclick = () => { st.qi = qi + 1; state.editing = false; render(); };
+  $('#prevQ', box).onclick = () => { st.qi = qi - 1; state.editing = false; render(); savePos(); };
+  $('#nextQ', box).onclick = () => { st.qi = qi + 1; state.editing = false; render(); savePos(); };
   const clearBtn = $('#clearBtn', box);
   if (clearBtn) {
     let armed = false;
@@ -2644,6 +2669,7 @@ document.addEventListener('change', (e) => {
     state.view = e.target.value;
     state.editing = false;
     render();
+    savePos();
   }
 });
 document.addEventListener('keydown', (e) => {
