@@ -2606,13 +2606,36 @@ document.addEventListener('click', (e) => {
     localStorage.setItem('manshuo.guide', '1');
   }
 });
+/* 搜索：防抖 150ms，中文输入法合成期间不重绘，避免打断拼音输入 */
+let searchTimer = null;
+let searchComposing = false;
+function applySearchView() {
+  const old = document.getElementById('searchInput');
+  const pos = old ? old.selectionStart : null;
+  render();
+  const inp = $('#searchInput');
+  if (inp) {
+    inp.focus();
+    if (pos != null) { try { inp.setSelectionRange(pos, pos); } catch (e) {} }
+  }
+}
+document.addEventListener('compositionstart', (e) => {
+  if (e.target && e.target.id === 'searchInput') searchComposing = true;
+});
+document.addEventListener('compositionend', (e) => {
+  if (e.target && e.target.id === 'searchInput') {
+    searchComposing = false;
+    state.search = e.target.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(applySearchView, 0);
+  }
+});
 document.addEventListener('input', (e) => {
   if (e.target.id === 'searchInput') {
     state.search = e.target.value;
-    const pos = e.target.selectionStart;
-    render();
-    const inp = $('#searchInput');
-    if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
+    if (e.isComposing || searchComposing) return;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(applySearchView, 150);
   }
 });
 document.addEventListener('change', (e) => {
