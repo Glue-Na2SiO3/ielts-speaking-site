@@ -1285,6 +1285,42 @@ function renderPart2Panel(topic) {
 }
 
 /* ---------------- 练习浮层 ---------------- */
+/* ---------------- 计时提示音（可在「我的设置」里关闭） ---------------- */
+let soundOn = localStorage.getItem(scopedKey('manshuo.sound.v1')) !== '0';
+function setSoundSetting(on) {
+  soundOn = !!on;
+  try { localStorage.setItem(scopedKey('manshuo.sound.v1'), soundOn ? '1' : '0'); } catch (e) {}
+}
+function warmAudio() {
+  if (!soundOn) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!window.__beepCtx) window.__beepCtx = new AC();
+    if (window.__beepCtx.state === 'suspended' && window.__beepCtx.resume) window.__beepCtx.resume();
+  } catch (e) { /* 没有音频能力就安静跳过 */ }
+}
+function beep(freq, ms, vol) {
+  if (!soundOn) return;
+  try {
+    warmAudio();
+    const ctx = window.__beepCtx;
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq || 880;
+    const v = vol == null ? 0.12 : vol;
+    const len = (ms || 120) / 1000;
+    gain.gain.value = v;
+    if (gain.gain.exponentialRampToValueAtTime) gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + len);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + len + 0.02);
+  } catch (e) { /* 提示音失败不影响计时 */ }
+}
+
 let practiceState = null;
 let timerId = null;
 let recorder = null;
@@ -1707,15 +1743,17 @@ function startPracticeTimer() {
   p.left = p.p2 ? 60 : 15;
   renderPracticeModal();
 
+  warmAudio();
   clearInterval(timerId);
   timerId = setInterval(() => {
     if (!practiceState || practiceState !== p || p.stage !== 'running') return;
     p.left--;
     const t = $('#timerText');
     if (t) t.textContent = fmt(Math.max(0, p.left));
+    if (p.phase === 'speak' && p.left > 0 && p.left <= 5) beep(660, 70, 0.07);
     if (p.left <= 0) {
       if (p.phase === 'prep') beginSpeaking();
-      else finishSpeaking();
+      else { beep(440, 380, 0.16); finishSpeaking(); }
     }
   }, 1000);
 }
@@ -1726,6 +1764,7 @@ function beginSpeaking() {
   if (!p || p.stage !== 'running' || p.phase === 'speak') return;
   p.phase = 'speak';
   p.left = p.p2 ? 120 : 45;
+  beep(880, 140, 0.12);
   if (!p.recStarted) { p.recStarted = true; startRecording(); }
   renderPracticeModal();
 }
@@ -2288,6 +2327,12 @@ function renderSettings() {
           <label>每天目标（题）</label>
           <select id="setGoal">${goals.map(g => `<option value="${g}" ${Number(PROF.daily_goal) === g ? 'selected' : ''}>${g} 题</option>`).join('')}</select>
         </div>
+        <div class="ai-field">
+          <label>计时提示音</label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-2);padding-top:9px;font-weight:normal;letter-spacing:0">
+            <input type="checkbox" id="setSound" ${soundOn ? 'checked' : ''}> 开始作答、最后 5 秒和结束时响铃
+          </label>
+        </div>
       </div>
 
       <div class="hint">改名只改显示名字，练习记录跟着人走；换人点左下角名字。</div>
@@ -2319,6 +2364,7 @@ function renderSettings() {
   };
 
   $s('setSave').onclick = async () => {
+    setSoundSetting($s('setSound').checked);
     const wantName = ($s('setName').value || '').trim();
     const patch = {
       exam_date: $s('setExam').value,
