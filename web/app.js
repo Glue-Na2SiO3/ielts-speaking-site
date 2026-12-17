@@ -2167,6 +2167,7 @@ function renderAI() {
         <label>API Key ${c.has_key ? `<span class="hint" style="display:inline">（已保存 ${c.key_hint}，留空表示不修改）</span>` : ''}</label>
         <div class="ai-key-row">
           <input id="aiKey" type="password" autocomplete="off" placeholder="${c.has_key ? '不填则保留原来的密钥' : 'sk-...'}">
+          <button class="ai-btn" id="aiKeyToggle" type="button">显示</button>
           <button class="ai-btn" id="aiClearKey" type="button">清空</button>
         </div>
       </div>
@@ -2240,6 +2241,13 @@ function renderAI() {
   $ai('aiAsrMode').onchange = syncAsrCloud;
   syncAsrCloud();
 
+  $ai('aiKeyToggle').onclick = () => {
+    const inp = $ai('aiKey');
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    $ai('aiKeyToggle').textContent = show ? '隐藏' : '显示';
+  };
+
   $ai('aiClearKey').onclick = async () => {
     try {
       const d = await apiSend('DELETE', '/api/ai/key');
@@ -2271,6 +2279,30 @@ function renderAI() {
     if (key) body.api_key = key;
     const asrKey = $ai('aiAsrKey').value.trim();
     if (asrKey) body.asr.api_key = asrKey;
+
+    /* 保存前先做基本校验，避免把明显填错的地址/模型名存进去 */
+    if (!/^https?:\/\/\S+/i.test(body.base_url)) {
+      setAIStatus('Base URL 需要以 http:// 或 https:// 开头', 'err');
+      $ai('aiBase').focus();
+      return;
+    }
+    if (!body.model) {
+      setAIStatus('请填写模型名（豆包方舟填接入点 ID，形如 ep-xxxx）', 'err');
+      $ai('aiModel').focus();
+      return;
+    }
+    if (mode === 'cloud') {
+      if (body.asr.base_url && !/^https?:\/\/\S+/i.test(body.asr.base_url)) {
+        setAIStatus('转写接口 Base URL 需要以 http:// 或 https:// 开头', 'err');
+        $ai('aiAsrBase').focus();
+        return;
+      }
+      if (!body.asr.model) {
+        setAIStatus('请填写转写模型名（如 whisper-1 / SenseVoiceSmall）', 'err');
+        $ai('aiAsrModel').focus();
+        return;
+      }
+    }
 
     setAIStatus('保存中…', '');
     try {
