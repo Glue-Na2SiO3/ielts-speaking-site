@@ -43,6 +43,7 @@ DEFAULT_SCRIPTS = [
     "tools/test_iter8.py",
     "tools/test_iter9.py",
     "tools/test_seed_sync.py",
+    "tools/test_auto_backup.py",
 ]
 
 

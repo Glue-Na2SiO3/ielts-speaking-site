@@ -34,8 +34,11 @@ MAX_AUDIO_BYTES = 25 * 1024 * 1024
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     counts = db.init_db()
+    auto_bk = db.auto_backup()
     cfg = aiconf.load()
     print(f"[db] 题库已就绪：{counts['topics']} 个主题 / {counts['questions']} 道题", flush=True)
+    if auto_bk:
+        print(f"[backup] 今日自动备份已生成：data/backups/{auto_bk.name}", flush=True)
     print(f"[llm] {cfg['provider']} / {cfg['model']} " +
           ("已启用" if aiconf.llm_ready(cfg) else "未填密钥，复盘走本地规则引擎"), flush=True)
     print(f"[asr] {'已启用 ' + cfg['asr_model'] if aiconf.asr_ready(cfg) else '未启用，录音只保存不转写'}",

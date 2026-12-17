@@ -285,6 +285,38 @@ def init_db(force_reseed: bool = False) -> dict:
         con.close()
 
 
+def auto_backup(keep: int = 20) -> Path | None:
+    """每天首次启动时自动热备份一份数据库（data/backups/app_auto_YYYYMMDD.db），
+    自动备份只保留最近 keep 份，不动手动备份文件。失败时安静跳过，不影响启动。"""
+    backups = DATA_DIR / "backups"
+    target = backups / f"app_auto_{datetime.now().strftime('%Y%m%d')}.db"
+    try:
+        if not DB_PATH.exists() or target.exists():
+            return None
+        backups.mkdir(parents=True, exist_ok=True)
+        src = sqlite3.connect(DB_PATH, timeout=10)
+        dst = sqlite3.connect(target, timeout=10)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        autos = sorted(backups.glob("app_auto_*.db"))
+        for old in autos[:-max(1, keep)]:
+            try:
+                old.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return target
+    except Exception:  # noqa: BLE001
+        try:
+            if target.exists():
+                target.unlink()
+        except OSError:
+            pass
+        return None
+
+
 def _seed_hash() -> str:
     try:
         return hashlib.sha256(SEED_FILE.read_bytes()).hexdigest()[:16]
