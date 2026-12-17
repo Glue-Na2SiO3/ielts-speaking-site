@@ -1244,12 +1244,20 @@ function openPractice(ctx) {
   $('#overlay').classList.add('show');
 }
 
+/* 释放历史复盘音频的临时 blob URL */
+function releaseHistAudio(p) {
+  if (p && p.histAudioUrl) { try { URL.revokeObjectURL(p.histAudioUrl); } catch (e) {} }
+  if (p) p.histAudioUrl = '';
+}
+
 /* 每次重新开始/跳过录音/重录时清掉上一次的录音、转写和复盘，避免串到这一次 */
 function resetAttempt(p) {
   if (!p) return;
   if (p.audioUrl) { try { URL.revokeObjectURL(p.audioUrl); } catch (e) {} }
+  releaseHistAudio(p);
   p.audioUrl = '';
   p.audioBlob = null;
+  p.recordingId = null;
   p.transcript = '';
   p.speech = null;
   p.uploaded = false;
@@ -1272,6 +1280,7 @@ function closePractice() {
   clearInterval(timerId);
   stopRecording(true);
   if (p && p.audioUrl) { try { URL.revokeObjectURL(p.audioUrl); } catch (e) {} }
+  releaseHistAudio(p);
   $('#overlay').classList.remove('show');
   practiceState = null;
 }
@@ -1384,7 +1393,8 @@ function renderPracticeModal() {
           p.report = await apiSend('POST', '/api/review', {
             question_id: answerKey(p.topic.id, p.qi),
             transcript: text,
-            band_hint: PROF.target_band ? Number(PROF.target_band).toFixed(1) : ''
+            band_hint: PROF.target_band ? Number(PROF.target_band).toFixed(1) : '',
+            recording_id: p.recordingId || null
           });
         } else {
           p.report = analyze(text, p.sample);
@@ -1544,18 +1554,47 @@ function renderPracticeModal() {
           <h4>当时说的内容</h4>
           <div class="sample-box">${esc(d.transcript)}</div>
         </div>` : ''}
+        ${hr.recording_id ? `
+        <div class="report-block">
+          <h4>当时的录音</h4>
+          <div id="histAudioBox" class="hint-line" style="text-align:left">正在加载录音…</div>
+        </div>` : ''}
         <div class="rec-row">
           <button class="btn primary" id="histBackBtn">返回${p.report ? '本次复盘' : (p.fromPanel ? '题目' : '练习')}</button>
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
     $('#histBackBtn').onclick = () => {
+      releaseHistAudio(p);
       if (p.fromPanel) { closePractice(); return; }
       p.stage = p.report ? 'report' : 'ready';
       p.history = null;
       renderPracticeModal();
     };
+    if (hr.recording_id) loadHistoryAudio(p, hr.recording_id);
     return;
+  }
+}
+
+/* 历史复盘里按需拉取录音（带用户头，避免把用户 id/口令暴露在音频 URL 上） */
+async function loadHistoryAudio(p, recordingId) {
+  try {
+    const r = await fetch('/api/recordings/' + recordingId + '/audio', { headers: apiHeaders(), cache: 'no-store' });
+    if (!r.ok) throw await readError(r);
+    const blob = await r.blob();
+    if (practiceState !== p || p.stage !== 'history') return;
+    const box = document.getElementById('histAudioBox');
+    if (!box) return;
+    releaseHistAudio(p);
+    p.histAudioUrl = URL.createObjectURL(blob);
+    box.className = '';
+    box.innerHTML = '<audio controls preload="metadata" style="width:100%;margin:2px 0 10px"></audio>';
+    const au = box.querySelector('audio');
+    if (au) au.src = p.histAudioUrl;
+  } catch (e) {
+    if (practiceState !== p) return;
+    const box = document.getElementById('histAudioBox');
+    if (box) box.textContent = (e && e.status === 404) ? '这次录音文件已不存在' : '录音加载失败：' + (e && e.message || '未知错误');
   }
 }
 
@@ -1750,6 +1789,7 @@ async function runAsr(p) {
     const r = await apiSend('POST', '/api/practice', fd, true);
     p.uploaded = true;
     if (practiceState !== p) return;
+    p.recordingId = r.recording_id || null;
     p.transcript = r.transcript || '';
     p.speech = r.speech || null;
     const ta = document.getElementById('saidText');

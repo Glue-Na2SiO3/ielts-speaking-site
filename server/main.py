@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 import shutil
 import time
 import uuid
@@ -16,7 +17,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -447,6 +448,7 @@ class ReviewIn(BaseModel):
     question_id: str
     transcript: str = Field(default="", max_length=8000)
     band_hint: str = ""
+    recording_id: int | None = None
 
 
 @app.post("/api/review", dependencies=[Depends(auth)])
@@ -458,7 +460,15 @@ def review(body: ReviewIn, uid: int = Depends(current_user)):
     if not text:
         # 不允许拿范文当考生答案来打分，否则用户什么都不说也能得高分
         raise HTTPException(status_code=400, detail="请先把要复盘的内容发过来")
+    # 关联本次录音（必须是自己名下、同一道题的录音；对不上就忽略，不影响复盘）
+    recording_id = body.recording_id
+    if recording_id is not None:
+        rec = db.get_recording(uid, recording_id)
+        if not rec or rec.get("question_id") != body.question_id:
+            recording_id = None
     report = scoring.review(row, text, band_hint=(body.band_hint or "").strip()[:20], uid=uid)
+    if recording_id is not None:
+        report["recording_id"] = recording_id
     report_id = db.save_report(uid, body.question_id, text, report)
     report["id"] = report_id
     return report
@@ -518,7 +528,10 @@ async def practice(
         raise HTTPException(status_code=400, detail="录音是空的，请重新录一遍")
 
     transcript, asr_error, speech = None, None, None
-    if aiconf.asr_local_on(aiconf.load(uid)):
+    cfg = aiconf.load(uid)
+    asr_ready = aiconf.asr_ready(cfg)
+    asr_mode = "local" if aiconf.asr_local_on(cfg) else "cloud"
+    if asr_ready and asr_mode == "local":
         try:
             from . import localasr
 
@@ -528,7 +541,7 @@ async def practice(
             speech = out
         except Exception as e:  # noqa: BLE001
             asr_error = "本地转写失败：" + str(e)[:200]
-    elif aiconf.asr_ready(aiconf.load(uid)):
+    elif asr_ready:
         try:
             from . import llm as llm_mod
 
@@ -544,9 +557,23 @@ async def practice(
         "bytes": size,
         "transcript": transcript,
         "speech": speech,
-        "asr": {"enabled": aiconf.asr_ready(aiconf.load(uid)), "mode": "local" if aiconf.asr_local_on(aiconf.load(uid)) else "cloud",
-                "error": asr_error},
+        "asr": {"enabled": asr_ready, "mode": asr_mode, "error": asr_error},
     }
+
+
+@app.get("/api/recordings/{recording_id}/audio", dependencies=[Depends(auth)])
+def recording_audio(recording_id: int, uid: int = Depends(current_user)):
+    """回听自己的历史录音；只能取当前用户名下的录音文件。"""
+    row = db.get_recording(uid, recording_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="录音不存在")
+    path = db.resolve_recording_path(row.get("path") or "")
+    if not path or not path.exists():
+        raise HTTPException(status_code=404, detail="录音文件已不存在")
+    media = mimetypes.guess_type(path.name)[0] or "audio/webm"
+    if media == "video/webm":
+        media = "audio/webm"
+    return FileResponse(path, media_type=media, headers={"Cache-Control": "private, max-age=3600"})
 
 
 # ---------------- 导出 ----------------

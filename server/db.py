@@ -127,7 +127,7 @@ def connect() -> sqlite3.Connection:
 
 
 # ---------------- 录音文件清理 ----------------
-def _resolve_recording_path(raw: str) -> Path | None:
+def resolve_recording_path(raw: str) -> Path | None:
     """录音路径优先按 AUDIO_DIR 相对路径解析；只允许删除 AUDIO_DIR 以内的文件。"""
     if not raw:
         return None
@@ -146,7 +146,7 @@ def _resolve_recording_path(raw: str) -> Path | None:
 
 def _remove_audio_files(paths: Iterable[str]) -> None:
     for raw in paths:
-        p = _resolve_recording_path(raw)
+        p = resolve_recording_path(raw)
         if not p:
             continue
         try:
@@ -567,6 +567,17 @@ def import_reports(uid: int, rows: list[dict]) -> int:
             except Exception:  # noqa: BLE001
                 continue
     return n
+
+
+def get_recording(uid: int, recording_id: int) -> dict | None:
+    con = connect()
+    try:
+        row = con.execute(
+            "SELECT * FROM recordings WHERE id=? AND user_id=?", (recording_id, uid)
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        con.close()
 
 
 def save_recording(uid: int, question_id: str | None, path: str, size: int, transcript: str | None) -> int:
