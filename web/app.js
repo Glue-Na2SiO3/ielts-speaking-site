@@ -366,6 +366,11 @@ document.addEventListener('click', (e) => {
 const pendingAnswers = new Map();
 let syncTimer = null;
 
+function setSavedFlag(text) {
+  const flag = document.getElementById('savedFlag');
+  if (flag) flag.textContent = text || '';
+}
+
 function setAnswer(id, i, html) {
   const key = answerKey(id, i);
   html = sanitizeAnswerHTML(html);
@@ -374,8 +379,10 @@ function setAnswer(id, i, html) {
   markPending(key, html);
   if (!API.on) {
     setSync('已保存在此浏览器 · 连上后端后自动同步', 'warn');
+    setSavedFlag('已存本机 · 连上后端后自动同步');
     return;
   }
+  setSavedFlag('保存中…');
   pendingAnswers.set(key, html);
   clearTimeout(syncTimer);
   syncTimer = setTimeout(flushAnswers, 500);
@@ -394,7 +401,10 @@ async function flushAnswers() {
       await apiSend('PUT', '/api/answers/' + encodeURIComponent(key), { content });
       const map = loadPending();
       if (map[key] === content) { delete map[key]; savePendingMap(map); }
-      if (!pendingAnswers.has(key)) setSync('✓ 已同步到服务端', 'ok');
+      if (!pendingAnswers.has(key)) {
+        setSync('✓ 已同步到服务端', 'ok');
+        setSavedFlag('✓ ' + savedLabel());
+      }
     } catch (e) {
       if (e && e.status === 404) {
         /* 题目已经被删掉了，不再反复重试这份缓存 */
@@ -414,6 +424,7 @@ async function flushAnswers() {
   }
   if (failed) {
     setSync('同步失败 · 已存在本机，稍后自动重试', 'warn');
+    setSavedFlag('未同步 · 已存本机，稍后自动重试');
     if (!syncRetryTimer) {
       syncRetryTimer = setTimeout(() => {
         syncRetryTimer = null;
@@ -1110,7 +1121,10 @@ function renderQPanel(topic, st) {
       $('#wcLabel', box).textContent = wc + ' words';
       if (wc > 0) {
         setAnswer(topic.id, qi, at.innerHTML);
-        $('#savedFlag', box).innerHTML = '✓ ' + savedLabel();
+      } else if (store.answers[answerKey(topic.id, qi)]) {
+        /* 编辑时把内容全删掉 = 清空答案，立即同步删除，避免不点「完成编辑」就残留旧答案 */
+        clearAnswer(answerKey(topic.id, qi));
+        setSavedFlag('已清空 · 继续输入会自动保存');
       }
     });
   }
@@ -1158,7 +1172,7 @@ function renderPart2Panel(topic) {
     <div class="answer-head">
       <div class="answer-title">话题卡 · ${saved ? '英文答案' : '参考范文'}<span>${esc(topic.name)}</span>${saved ? '' : '<span class="demo-tag">还没写自己的 · 点「编辑答案」改成你的</span>'}${past.length ? `<button class="hist-tag hist-open" type="button" id="histOpenBtn" title="点击回看最近一次复盘">上次 ${Number(past[0].total).toFixed(1)} 分 · 共练 ${past.length} 次 · 回看</button>` : ''}</div>
       <div class="answer-tools">
-        <span class="saved-flag">${saved ? '✓ ' + savedLabel() : ''}</span>
+        <span class="saved-flag" id="savedFlag">${saved ? '✓ ' + savedLabel() : ''}</span>
         <button class="btn ghost" id="playBtn">▶ 听示范</button>
         <button class="btn" id="practiceBtn">开始练习</button>
         <button class="btn primary" id="editBtn">${state.editing ? '完成编辑' : '编辑答案'}</button>
@@ -1225,7 +1239,12 @@ function renderPart2Panel(topic) {
     at.addEventListener('input', () => {
       const wc = wordCount(at.innerHTML);
       $('#wcLabel', box).textContent = wc + ' words';
-      if (wc > 0) setAnswer(topic.id, 0, at.innerHTML);
+      if (wc > 0) {
+        setAnswer(topic.id, 0, at.innerHTML);
+      } else if (store.answers[answerKey(topic.id, 0)]) {
+        clearAnswer(answerKey(topic.id, 0));
+        setSavedFlag('已清空 · 继续输入会自动保存');
+      }
     });
   }
   return box;
