@@ -41,6 +41,8 @@ _, b = call("POST", "/api/users", {"name": "备份乙"})
 ub = b["user"]["id"]
 
 call("PUT", "/api/answers/p1-01%230", {"content": "<p>My answer before backup.</p>"}, ua)
+call("PUT", "/api/favorites/p1-01%230", uid=ua)
+call("PUT", "/api/favorites/p2-01%230", uid=ua)
 _, rv = call("POST", "/api/review", {"question_id": "p1-01#0", "transcript": TEXT}, ua)
 
 print("== 新版备份带完整复盘 ==")
@@ -54,11 +56,16 @@ payload = r0.get("payload") or {}
 check("备份保存了完整 payload（dims/good/bad）",
       len(payload.get("dims") or []) == 4 and payload.get("good") and payload.get("bad"),
       list(payload.keys()))
+check("备份包含收藏题列表", sorted(bk.get("favorites") or []) == ["p1-01#0", "p2-01#0"], bk.get("favorites"))
 
 print("== 恢复到另一个用户 ==")
-s, r = call("POST", "/api/restore", {"answers": bk.get("answers", {}), "profile": bk.get("profile"), "reports": reps}, ub)
-check("恢复 1 条答案 + 1 条完整复盘", s == 200 and r.get("restored") == 1 and r.get("reports") == 1, r)
+s, r = call("POST", "/api/restore", {
+    "answers": bk.get("answers", {}), "profile": bk.get("profile"), "reports": reps,
+    "favorites": bk.get("favorites", []) + ["nope#0"],
+}, ub)
+check("恢复 1 条答案 + 1 条完整复盘 + 2 条收藏", s == 200 and r.get("restored") == 1 and r.get("reports") == 1 and r.get("favorites") == 2, r)
 _, state = call("GET", "/api/state", uid=ub)
+check("乙的收藏也恢复了（无效题号被跳过）", sorted(state.get("favorites") or []) == ["p1-01#0", "p2-01#0"], state.get("favorites"))
 new_reports = [x for x in state.get("reports", []) if x.get("question_id") == "p1-01#0"]
 check("乙的历史列表出现该复盘", len(new_reports) == 1, len(new_reports))
 if new_reports:
@@ -70,8 +77,8 @@ if new_reports:
     check("总分保留", rp.get("total") == rv.get("total"), (rp.get("total"), rv.get("total")))
 
 print("== 重复恢复不会刷屏 ==")
-s, r = call("POST", "/api/restore", {"answers": {}, "profile": None, "reports": reps}, ub)
-check("同一份备份再恢复：复盘 0 条新增", s == 200 and r.get("reports") == 0, r)
+s, r = call("POST", "/api/restore", {"answers": {}, "profile": None, "reports": reps, "favorites": bk.get("favorites", [])}, ub)
+check("同一份备份再恢复：复盘 0 条新增、收藏 0 条新增", s == 200 and r.get("reports") == 0 and r.get("favorites") == 0, r)
 _, state = call("GET", "/api/state", uid=ub)
 check("乙仍然只有 1 条该题复盘", len([x for x in state.get("reports", []) if x.get("question_id") == "p1-01#0"]) == 1, "")
 

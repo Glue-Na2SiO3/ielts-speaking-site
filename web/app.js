@@ -2581,9 +2581,10 @@ function renderSettings() {
       const r = await apiSend('POST', '/api/restore', {
         answers: data.answers || {},
         profile: data.profile || null,
-        reports: data.reports || []
+        reports: data.reports || [],
+        favorites: data.favorites || []
       });
-      status(`恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘`, 'ok');
+      status(`恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘${r.favorites ? '、' + r.favorites + ' 条收藏' : ''}`, 'ok');
       const s = await apiGet('/api/state');
       SERVER_STATS = s.stats || SERVER_STATS;
       FAV.clear();
@@ -2601,7 +2602,7 @@ function renderSettings() {
       await loadProfile();
       render();
       renderSettings();
-      document.getElementById('setStatus').textContent = `恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘`;
+      document.getElementById('setStatus').textContent = `恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘${r.favorites ? '、' + r.favorites + ' 条收藏' : ''}`;
     } catch (e) { status('恢复失败：' + e.message, 'err'); }
     ev.target.value = '';
   };

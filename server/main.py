@@ -670,6 +670,7 @@ def backup(uid: int = Depends(current_user)):
         "answers": db.all_answers(uid),
         # 完整复盘（转写 + 分项/点评/改写）；录音文件不包含在 JSON 备份里
         "reports": db.all_reports_full(uid, 2000),
+        "favorites": db.favorites(uid),
     }
 
 
@@ -677,6 +678,7 @@ class RestoreIn(BaseModel):
     answers: dict[str, dict] = Field(default_factory=dict)
     profile: dict | None = None
     reports: list[dict] = Field(default_factory=list)
+    favorites: list[str] = Field(default_factory=list)
 
 
 @app.post("/api/restore", dependencies=[Depends(auth)])
@@ -700,7 +702,18 @@ def restore(body: RestoreIn, uid: int = Depends(current_user)):
             raise HTTPException(status_code=400, detail="备份里的设置格式不对") from None
         db.save_profile(uid, _profile_patch(prof))
     reps = db.import_reports(uid, body.reports or [])
-    return {"ok": True, "restored": n, "reports": reps, "stats": db.stats(uid)}
+    # 恢复重点题收藏（只接受当前题库里存在的题号，重复导入不重复计数）
+    fav_added = 0
+    existing_fav = set(db.favorites(uid))
+    for qid in (body.favorites or [])[:2000]:
+        if not isinstance(qid, str) or not qid or qid in existing_fav:
+            continue
+        if not db.question(qid):
+            continue
+        db.add_favorite(uid, qid)
+        existing_fav.add(qid)
+        fav_added += 1
+    return {"ok": True, "restored": n, "reports": reps, "favorites": fav_added, "stats": db.stats(uid)}
 
 
 # ---------------- 静态站点 ----------------
