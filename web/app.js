@@ -622,9 +622,14 @@ function topicStats(list, isTopicList = true) {
 }
 function p2Stats() {
   const total = PART2.length;
-  let done = 0;
-  PART2.forEach(t => { if (hasAnswer(t.id, 0)) done++; });
-  return { done, total };
+  let done = 0, words = 0, counted = 0;
+  PART2.forEach(t => {
+    if (!hasAnswer(t.id, 0)) return;
+    done++;
+    const w = wordCount(getAnswer(t.id, 0));
+    if (w > 0) { words += w; counted++; }
+  });
+  return { done, total, avgWords: counted ? Math.round(words / counted) : 0 };
 }
 
 function answerKey(id, i) { return id + '#' + i; }
@@ -762,9 +767,9 @@ function renderStats() {
           <div class="bar"><i style="width:${pct(s2.done, s2.total)}%"></i></div>
         </div>
         <div class="cell">
-          <div class="k">预测重点</div>
-          <div class="v">${Math.min(s2.done, 6)} / 6 篇</div>
-          <div class="bar"><i style="width:${pct(Math.min(s2.done, 6), 6)}%"></i></div>
+          <div class="k">我的答案平均词数</div>
+          <div class="v">${s2.done ? s2.avgWords + ' 词' : '还未写答案'}</div>
+          <div class="bar"><i style="width:${s2.done ? Math.min(100, Math.round(s2.avgWords / 150 * 100)) : 0}%"></i></div>
         </div>
       </div>
     </div>
