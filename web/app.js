@@ -1333,6 +1333,27 @@ function openPractice(ctx) {
   $('#overlay').classList.add('show');
 }
 
+/* 把本次复盘整理成适合保存/打印的纯文本 */
+function buildReportText(p) {
+  const r = p.report || {};
+  const lines = [
+    `【慢慢说 · 学习复盘】${p.p2 ? 'Part 2' : 'Part 1 / 3'}`,
+    `话题：${(p.topic && p.topic.name) || ''}`,
+    `题目：${(p.q && p.q.zh) || ''}`,
+    `时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`,
+    `总分：${Number(r.total).toFixed(1)} / 9（${r.engine === 'llm' ? '大模型评分' : '本地规则评分'}）`,
+  ];
+  if (Array.isArray(r.dims) && r.dims.length) lines.push(r.dims.map(d => `${d.name}：${Number(d.score).toFixed(1)}`).join('  '));
+  lines.push(`词数 ${r.words || 0} · 句数 ${r.sentences || 0} · 填充词 ${r.fillers || 0} 处`, '');
+  if (r.fallback_reason && !/未配置模型或密钥/.test(r.fallback_reason)) lines.push(`提示：AI 点评失败已回退本地规则评分：${r.fallback_reason}`, '');
+  if (p.finalText) lines.push('我所说的内容：', p.finalText, '');
+  if (Array.isArray(r.good) && r.good.length) lines.push('做得好的地方：', ...r.good.map(x => '  - ' + x), '');
+  if (Array.isArray(r.bad) && r.bad.length) lines.push('下一步改这里：', ...r.bad.map(x => '  - ' + x), '');
+  if (r.rewrite) lines.push('改写成可背版本：', r.rewrite, '');
+  if (p.sample) lines.push('参考范文：', p.sample, '');
+  return lines.join('\n');
+}
+
 /* 释放历史复盘音频的临时 blob URL */
 function releaseHistAudio(p) {
   if (p && p.histAudioUrl) { try { URL.revokeObjectURL(p.histAudioUrl); } catch (e) {} }
@@ -1575,9 +1596,21 @@ function renderPracticeModal() {
           <button class="btn primary" id="againBtn">再练一次</button>
           <button class="btn ghost" id="saveAnsBtn">存为我的答案</button>
           <button class="btn ghost" id="copyBtn">复制复盘</button>
+          <button class="btn ghost" id="downloadBtn">导出复盘 .txt</button>
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
+    $('#downloadBtn').onclick = () => {
+      const text = buildReportText(p);
+      const name = `复盘-${(p.topic && p.topic.name) || '口语'}-${localDateKey()}.txt`;
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name.replace(/[\\/:*?"<>|]/g, '_');
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+      toast('复盘已导出为 txt');
+    };
     m.querySelectorAll('.hist-chip[data-rid]').forEach(btn => {
       btn.onclick = () => openHistoryReport(p, Number(btn.dataset.rid));
     });
