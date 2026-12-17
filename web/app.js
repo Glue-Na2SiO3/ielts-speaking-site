@@ -920,7 +920,11 @@ function filteredList(list) {
     const nameHit = !kw || (t.name + ' ' + (t.en || '')).toLowerCase().includes(kw)
       || (t.qs || []).some(q => (q.zh + ' ' + q.en).toLowerCase().includes(kw))
       || (t.cue || '').toLowerCase().includes(kw);
-    if (!nameHit) return false;
+    /* 也可以搜自己写过的答案内容 */
+    const answerHit = !!kw && (t.qs
+      ? t.qs.some((q, i) => stripTags(getAnswer(t.id, i)).toLowerCase().includes(kw))
+      : stripTags(getAnswer(t.id, 0)).toLowerCase().includes(kw));
+    if (!nameHit && !answerHit) return false;
     if (state.status === 'done') {
       if (t.qs) return t.qs.every((_, i) => hasAnswer(t.id, i));
       return hasAnswer(t.id, 0);
@@ -984,7 +988,7 @@ function renderPracticeView() {
   filters.innerHTML = `
     <label class="search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
-      <input id="searchInput" placeholder="搜索话题或题目…" value="${esc(state.search)}" />
+      <input id="searchInput" placeholder="搜索话题、题目或我的答案…" value="${esc(state.search)}" />
       ${state.search ? '<button class="search-clear" id="searchClear" type="button" title="清空搜索">×</button>' : ''}
     </label>
     <div class="selects">
