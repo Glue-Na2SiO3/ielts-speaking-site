@@ -722,6 +722,7 @@ function todayStats() {
     streak: Number(st.streak) || 0,
     avg: st.avg_total != null ? Number(st.avg_total) : null,
     last,
+    week: hasServer && Array.isArray(st.last7) ? st.last7 : [],
   };
 }
 
@@ -805,6 +806,20 @@ function renderStats() {
       <div class="today-cell"><div class="k">连续打卡</div><div class="v">${ts.streak} 天</div></div>
       <div class="today-cell"><div class="k">平均分</div><div class="v">${ts.avg != null ? ts.avg.toFixed(1) : '—'}</div></div>
       <div class="today-cell"><div class="k">上次练习</div><div class="v">${esc(fmtLastPractice(ts.last))}</div></div>
+      ${ts.week.length ? `
+      <div class="week-trend">
+        <div class="week-title">最近 7 天<br/>练习趋势</div>
+        <div class="week-bars">
+          ${ts.week.map(d => {
+            const h = d.count > 0 ? Math.max(12, Math.min(100, Math.round(d.count / Math.max(1, ts.goal || 3) * 100))) : 0;
+            return `<div class="week-col${d.is_today ? ' today' : ''}" title="${esc(d.date)} · 已练 ${Number(d.count) || 0} 题 · 复盘 ${Number(d.reviews) || 0} 次">
+              <em>${Number(d.count) || 0}</em>
+              <div class="week-bar"><i style="height:${h}%"></i></div>
+              <span>${esc(d.label)}</span>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>` : ''}
     </div>
   `;
 }

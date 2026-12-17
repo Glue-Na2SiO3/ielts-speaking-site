@@ -704,6 +704,30 @@ def stats(uid: int) -> dict:
         out["streak"] = streak
         out["avg_total"] = round(sum(totals) / len(totals), 1) if totals else None
         out["last_report_at"] = max((r["created_at"] for r in rows if r["created_at"]), default=None)
+
+        # 最近 7 天练习趋势（旧 -> 新）：每天去重已练题数 + 复盘次数
+        by_day: dict[str, dict] = {}
+        for r in rows:
+            ds = (r["created_at"] or "")[:10]
+            if not ds:
+                continue
+            info = by_day.setdefault(ds, {"qids": set(), "reviews": 0})
+            if r["question_id"]:
+                info["qids"].add(r["question_id"])
+            info["reviews"] += 1
+        weekday = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+        last7 = []
+        for i in range(6, -1, -1):
+            ds = (today - timedelta(days=i)).isoformat()
+            info = by_day.get(ds, {"qids": set(), "reviews": 0})
+            last7.append({
+                "date": ds,
+                "label": weekday[datetime.fromisoformat(ds).weekday()],
+                "is_today": i == 0,
+                "count": len(info["qids"]),
+                "reviews": info["reviews"],
+            })
+        out["last7"] = last7
         return out
     finally:
         con.close()

@@ -61,6 +61,12 @@ check("reports 总数 = 3", st.get("reports") == 3, st.get("reports"))
 _, state = call("GET", "/api/state", uid=u)
 check("/api/state 的 stats 也带今日进度", state.get("stats", {}).get("today") == 2, state.get("stats"))
 
+week = st.get("last7") or []
+check("last7 含 7 天数据", len(week) == 7, len(week))
+check("最后一天是今天且已练题数一致", bool(week) and week[-1].get("is_today") is True and week[-1].get("count") == 2, week[-1] if week else None)
+check("每天都有 date/label/count/reviews 字段", all(all(k in d for k in ("date", "label", "count", "reviews")) for d in week), week[:2])
+check("无练习的日期记为 0", all(d["count"] == 0 and d["reviews"] == 0 for d in week[:-1]), [d["count"] for d in week])
+
 call("DELETE", f"/api/users/{u}")
 print(f"\n结果：{ok} 通过 / {fail} 失败")
 sys.exit(0 if fail == 0 else 1)
