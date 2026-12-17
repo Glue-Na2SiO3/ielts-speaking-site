@@ -680,6 +680,20 @@ function localDateKey(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+function fmtLastPractice(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d)) return String(iso).slice(0, 16).replace('T', ' ');
+  const now = new Date();
+  const dayDiff = Math.round(
+    (new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000
+  );
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (dayDiff === 0) return '今天 ' + hm;
+  if (dayDiff === 1) return '昨天 ' + hm;
+  return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${hm}`;
+}
+
 /* 今日目标进度条用：在线取服务端统计，离线按内存里的历史记录估算 */
 function todayStats() {
   const st = (API.on && SERVER_STATS) ? SERVER_STATS : {};
@@ -687,11 +701,13 @@ function todayStats() {
   const hasServer = API.on && SERVER_STATS && SERVER_STATS.today != null;
   let practiced = hasServer ? Number(st.today) || 0 : 0;
   let reviews = hasServer ? Number(st.reviews_today) || 0 : 0;
+  let last = st.last_report_at || null;
   if (!hasServer) {
     const key = localDateKey();
     const seen = new Set();
     Object.keys(HIST).forEach(qid => (HIST[qid] || []).forEach(r => {
       const d = new Date(r.created_at);
+      if (r.created_at && (!last || new Date(r.created_at) > new Date(last))) last = r.created_at;
       if (!isNaN(d) && localDateKey(d) === key) { reviews++; seen.add(qid); }
     }));
     practiced = seen.size;
@@ -700,6 +716,7 @@ function todayStats() {
     practiced, reviews, goal,
     streak: Number(st.streak) || 0,
     avg: st.avg_total != null ? Number(st.avg_total) : null,
+    last,
   };
 }
 
@@ -782,6 +799,7 @@ function renderStats() {
       <div class="today-cell"><div class="k">今日复盘</div><div class="v">${ts.reviews} 次</div></div>
       <div class="today-cell"><div class="k">连续打卡</div><div class="v">${ts.streak} 天</div></div>
       <div class="today-cell"><div class="k">平均分</div><div class="v">${ts.avg != null ? ts.avg.toFixed(1) : '—'}</div></div>
+      <div class="today-cell"><div class="k">上次练习</div><div class="v">${esc(fmtLastPractice(ts.last))}</div></div>
     </div>
   `;
 }
