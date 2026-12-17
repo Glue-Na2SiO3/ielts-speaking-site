@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import threading
@@ -259,22 +260,20 @@ def init_db(force_reseed: bool = False) -> dict:
         con.execute("DELETE FROM ai WHERE user_id NOT IN (SELECT id FROM users)")
         con.commit()
 
-        # 删自建主题时旧版没清报告，题号被新主题复用时会出现“上次分”串味
-        con.execute("DELETE FROM reports WHERE question_id IS NOT NULL "
-                    "AND question_id NOT IN (SELECT id FROM questions)")
-        con.execute("DELETE FROM answers WHERE question_id NOT IN (SELECT id FROM questions)")
-        orphan_audio = [r["path"] for r in con.execute(
-            "SELECT path FROM recordings WHERE question_id IS NOT NULL "
-            "AND question_id NOT IN (SELECT id FROM questions)"
-        ).fetchall()]
-        con.execute("DELETE FROM recordings WHERE question_id IS NOT NULL "
-                    "AND question_id NOT IN (SELECT id FROM questions)")
-        con.commit()
-        _remove_audio_files(orphan_audio)
-
+        # 题库增量同步：seed.json 内容变了就重灌内置题（保留同 id 题的答案/复盘/录音），
+        # 同时把 seed 里已删掉的题号对应数据当孤儿清理掉；没有变化就跳过。
         seeded = con.execute("SELECT value FROM meta WHERE key='seeded'").fetchone()
-        if force_reseed or not seeded:
+        seed_hash = _seed_hash()
+        hash_row = con.execute("SELECT value FROM meta WHERE key='seed_hash'").fetchone()
+        if force_reseed or not seeded or not hash_row or hash_row["value"] != seed_hash:
             _seed(con)
+            con.execute(
+                "INSERT INTO meta(key,value) VALUES('seed_hash',?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (seed_hash,),
+            )
+        # 删自建主题/题库更新后清掉找不到题目的答案、报告、录音（旧版没清干净也在这里补）
+        _cleanup_orphans(con)
         con.execute(
             "INSERT INTO meta(key,value) VALUES('seeded',?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -284,6 +283,28 @@ def init_db(force_reseed: bool = False) -> dict:
         return _counts(con)
     finally:
         con.close()
+
+
+def _seed_hash() -> str:
+    try:
+        return hashlib.sha256(SEED_FILE.read_bytes()).hexdigest()[:16]
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _cleanup_orphans(con: sqlite3.Connection) -> None:
+    """清理题目已不存在的答案 / 复盘 / 录音记录，并删除对应磁盘录音文件。"""
+    con.execute("DELETE FROM reports WHERE question_id IS NOT NULL "
+                "AND question_id NOT IN (SELECT id FROM questions)")
+    con.execute("DELETE FROM answers WHERE question_id NOT IN (SELECT id FROM questions)")
+    orphan_audio = [r["path"] for r in con.execute(
+        "SELECT path FROM recordings WHERE question_id IS NOT NULL "
+        "AND question_id NOT IN (SELECT id FROM questions)"
+    ).fetchall()]
+    con.execute("DELETE FROM recordings WHERE question_id IS NOT NULL "
+                "AND question_id NOT IN (SELECT id FROM questions)")
+    con.commit()
+    _remove_audio_files(orphan_audio)
 
 
 def _counts(con: sqlite3.Connection) -> dict:
