@@ -508,6 +508,29 @@ def all_reports(uid: int, limit: int = 200) -> list[dict]:
         con.close()
 
 
+def all_reports_full(uid: int, limit: int = 2000) -> list[dict]:
+    """备份用：带完整转写与 payload，按时间从旧到新返回。"""
+    con = connect()
+    try:
+        rows = con.execute(
+            "SELECT id,question_id,transcript,total,payload,created_at FROM reports "
+            "WHERE user_id=? ORDER BY id DESC LIMIT ?", (uid, limit)
+        ).fetchall()
+        out = []
+        for r in reversed(rows):
+            d = dict(r)
+            raw = d.pop("payload", None)
+            try:
+                payload = json.loads(raw) if raw else {}
+            except (TypeError, ValueError):
+                payload = {}
+            d["payload"] = payload if isinstance(payload, dict) else {}
+            out.append(d)
+        return out
+    finally:
+        con.close()
+
+
 # ---------------- 写 ----------------
 def save_answer(uid: int, question_id: str, content: str) -> dict:
     words = count_words(content)
@@ -542,26 +565,53 @@ def save_report(uid: int, question_id: str | None, transcript: str, payload: dic
 
 
 def import_reports(uid: int, rows: list[dict]) -> int:
-    """从备份恢复历史复盘（只补总分等轻量字段，避免重复刷屏）。"""
+    """从备份恢复历史复盘：新版备份带完整转写和 payload，旧版只有总分也能恢复。"""
     n = 0
     with _lock, session() as con:
         for r in rows or []:
             try:
+                if not isinstance(r, dict):
+                    continue
                 qid = r.get("question_id")
                 total = r.get("total")
                 if total is None:
                     continue
+                try:
+                    total_f = round(max(0.0, min(9.0, float(total))), 1)
+                except (TypeError, ValueError):
+                    continue
+                if qid is not None:
+                    if not con.execute("SELECT 1 FROM questions WHERE id=?", (qid,)).fetchone():
+                        continue
                 created = r.get("created_at") or now()
+                if not isinstance(created, str):
+                    created = now()
                 dup = con.execute(
                     "SELECT id FROM reports WHERE user_id=? AND question_id IS ? AND total=? AND created_at=?",
-                    (uid, qid, total, created),
+                    (uid, qid, total_f, created),
                 ).fetchone()
                 if dup:
                     continue
+                payload = r.get("payload")
+                if isinstance(payload, str):
+                    try:
+                        payload = json.loads(payload)
+                    except ValueError:
+                        payload = {}
+                if not isinstance(payload, dict):
+                    payload = {}
+                payload = dict(payload)
+                # 录音文件不在备份里，丢掉旧的 recording_id，防止恢复后串到别人的录音
+                payload.pop("recording_id", None)
+                payload["total"] = total_f
+                if not payload.get("dims") and not payload.get("from_backup"):
+                    payload["from_backup"] = True
+                transcript = r.get("transcript") if isinstance(r.get("transcript"), str) else ""
                 con.execute(
                     "INSERT INTO reports(user_id,question_id,transcript,total,payload,created_at) "
                     "VALUES(?,?,?,?,?,?)",
-                    (uid, qid, "", float(total), json.dumps({"from_backup": True}, ensure_ascii=False), created),
+                    (uid, qid, transcript[:16000], total_f,
+                     json.dumps(payload, ensure_ascii=False), created),
                 )
                 n += 1
             except Exception:  # noqa: BLE001

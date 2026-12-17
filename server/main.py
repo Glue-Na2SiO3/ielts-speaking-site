@@ -26,7 +26,7 @@ from . import aiconf, db, scoring
 from .config import AUDIO_DIR, WEB_DIR, settings
 from .textutil import count_words, plain_text
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="1.3.0")
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="1.4.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -626,12 +626,13 @@ def export_answers(uid: int = Depends(current_user)):
 @app.get("/api/backup", dependencies=[Depends(auth)])
 def backup(uid: int = Depends(current_user)):
     return {
-        "version": 2,
+        "version": 3,
         "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "user": db.get_user(uid),
         "profile": db.get_profile(uid),
         "answers": db.all_answers(uid),
-        "reports": db.all_reports(uid, 2000),
+        # 完整复盘（转写 + 分项/点评/改写）；录音文件不包含在 JSON 备份里
+        "reports": db.all_reports_full(uid, 2000),
     }
 
 
