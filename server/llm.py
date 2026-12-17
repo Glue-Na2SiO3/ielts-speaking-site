@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import socket
 import urllib.error
 import urllib.request
 import uuid
@@ -17,6 +18,39 @@ from .config import settings
 
 class LLMError(RuntimeError):
     pass
+
+
+def http_error_message(code: int, detail: str = "") -> str:
+    """把服务商返回的 HTTP 错误翻译成用户能看懂的中文提示（保留状态码方便排查）。"""
+    short = (detail or "").strip()[:300]
+    if code == 401:
+        prefix = "API Key 无效或未通过认证（HTTP 401）"
+    elif code == 402:
+        prefix = "账户余额不足（HTTP 402）"
+    elif code == 403:
+        prefix = "没有权限访问该模型或接口（HTTP 403）"
+    elif code == 404:
+        prefix = "接口地址或模型名不对（HTTP 404）"
+    elif code == 429:
+        prefix = "请求太频繁或额度已用尽（HTTP 429）"
+    elif code >= 500:
+        prefix = f"模型服务暂时出错（HTTP {code}）"
+    else:
+        prefix = f"HTTP {code}"
+    return f"{prefix}：{short}" if short else prefix
+
+
+def net_error_message(e: Exception) -> str:
+    reason = getattr(e, "reason", e)
+    text = str(reason)
+    low = text.lower()
+    if isinstance(reason, ConnectionRefusedError) or "10061" in text or "connection refused" in low:
+        return "连不上模型服务：连接被拒绝，请检查 Base URL、网络或代理设置"
+    if isinstance(reason, (TimeoutError, socket.timeout)) or "timed out" in low:
+        return "模型服务响应超时，请稍后重试或检查网络/代理"
+    if "getaddrinfo" in low or "name or service not known" in low or "11001" in text:
+        return "模型服务域名解析失败，请检查 Base URL 或网络"
+    return "网络请求失败：" + text[:200]
 
 
 def _post_json(url: str, payload: dict, api_key: str, timeout: int) -> dict:
@@ -35,9 +69,9 @@ def _post_json(url: str, payload: dict, api_key: str, timeout: int) -> dict:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", "ignore")[:500]
-        raise LLMError(f"HTTP {e.code}: {detail}") from e
+        raise LLMError(http_error_message(e.code, detail)) from e
     except Exception as e:  # noqa: BLE001
-        raise LLMError(str(e)) from e
+        raise LLMError(net_error_message(e)) from e
 
 
 def chat_json(system: str, user: str, *, timeout: int | None = None, uid: int | None = None) -> dict:
@@ -150,9 +184,9 @@ def transcribe(path: str | Path, *, language: str = "en", prompt: str = "", uid:
             data = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", "ignore")[:300]
-        raise LLMError(f"HTTP {e.code}: {detail}") from e
+        raise LLMError(http_error_message(e.code, detail)) from e
     except Exception as e:  # noqa: BLE001
-        raise LLMError(str(e)) from e
+        raise LLMError(net_error_message(e)) from e
 
     return (data.get("text") or "").strip()
 

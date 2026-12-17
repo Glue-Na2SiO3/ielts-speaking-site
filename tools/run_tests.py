@@ -30,6 +30,7 @@ except Exception:  # noqa: BLE001
 
 DEFAULT_SCRIPTS = [
     "tools/test_scoring.py",
+    "tools/test_llm_errors.py",
     "tools/test_api_all.py",
     "tools/test_users.py",
     "tools/test_user_keys.py",
