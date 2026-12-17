@@ -15,6 +15,33 @@ const HIST = {};
 /* 服务端 /api/stats 的最近一次结果（今日进度、连续打卡、平均分） */
 let SERVER_STATS = null;
 
+/* 重点题收藏（在线同步服务端，离线时退回本机缓存） */
+const FAV = new Set();
+(function loadFavLocal() {
+  try {
+    const raw = localStorage.getItem(scopedKey('manshuo.fav.v1'));
+    if (raw) (JSON.parse(raw) || []).forEach(k => FAV.add(k));
+  } catch (e) { /* 忽略损坏缓存 */ }
+})();
+function saveFavLocal() {
+  try { localStorage.setItem(scopedKey('manshuo.fav.v1'), JSON.stringify(Array.from(FAV))); } catch (e) {}
+}
+async function toggleFavorite(qid) {
+  const on = !FAV.has(qid);
+  if (API.on) {
+    try {
+      await apiSend(on ? 'PUT' : 'DELETE', '/api/favorites/' + encodeURIComponent(qid));
+    } catch (e) {
+      toast('收藏操作失败：' + e.message);
+      return;
+    }
+  }
+  if (on) FAV.add(qid); else FAV.delete(qid);
+  saveFavLocal();
+  toast(on ? '已收藏为重点题，可在「已收藏」筛选里找到' : '已取消收藏');
+  render();
+}
+
 function loadStore() {
   try {
     const raw = localStorage.getItem(LS_KEY);
@@ -124,6 +151,9 @@ async function boot() {
     const s = await apiGet('/api/state');
     ME = s.user || null;
     SERVER_STATS = s.stats || null;
+    FAV.clear();
+    (s.favorites || []).forEach(k => FAV.add(k));
+    saveFavLocal();
     paintUserChip();
     Object.keys(HIST).forEach(k => delete HIST[k]);
     (s.reports || []).forEach(r => {
@@ -289,7 +319,7 @@ async function showLogin(message) {
     const marks = [
       'manshuo.speaking.v1.' + id, 'manshuo.profile.' + id,
       'manshuo.examDate.' + id, 'manshuo.pending.v1.' + id,
-      'manshuo.pos.v1.' + id
+      'manshuo.pos.v1.' + id, 'manshuo.fav.v1.' + id
     ];
     try {
       Object.keys(localStorage).forEach(k => {
@@ -940,6 +970,10 @@ function filteredList(list) {
       ? t.qs.some((q, i) => stripTags(getAnswer(t.id, i)).toLowerCase().includes(kw))
       : stripTags(getAnswer(t.id, 0)).toLowerCase().includes(kw));
     if (!nameHit && !answerHit) return false;
+    if (state.status === 'fav') {
+      if (t.qs) return t.qs.some((_, i) => FAV.has(answerKey(t.id, i)));
+      return FAV.has(answerKey(t.id, 0));
+    }
     if (state.status === 'done') {
       if (t.qs) return t.qs.every((_, i) => hasAnswer(t.id, i));
       return hasAnswer(t.id, 0);
@@ -1014,6 +1048,7 @@ function renderPracticeView() {
       </select>
       <select id="statusSel" title="按练习状态筛选" aria-label="按练习状态筛选">
         <option value="all" ${state.status === 'all' ? 'selected' : ''}>全部状态</option>
+        <option value="fav" ${state.status === 'fav' ? 'selected' : ''}>★ 已收藏</option>
         <option value="done" ${state.status === 'done' ? 'selected' : ''}>已练习</option>
         <option value="todo" ${state.status === 'todo' ? 'selected' : ''}>未练习</option>
       </select>
@@ -1085,6 +1120,7 @@ function renderQPanel(topic, st) {
       </div>
       <div class="answer-tools">
         <span class="saved-flag" id="savedFlag">${saved ? '✓ ' + savedLabel() : ''}</span>
+        <button class="btn ghost fav-btn${FAV.has(key) ? ' on' : ''}" id="favBtn" type="button" title="加入重点题收藏">${FAV.has(key) ? '★ 已收藏' : '☆ 收藏'}</button>
         <button class="btn ghost" id="playBtn">▶ 听示范</button>
         <button class="btn" id="practiceBtn">开始练习</button>
         <button class="btn primary" id="editBtn">${state.editing ? '完成编辑' : '编辑答案'}</button>
@@ -1174,6 +1210,7 @@ function renderQPanel(topic, st) {
   }
   $('#playBtn', box).onclick = () => speak(stripTags(saved ? html : q.a), null);
   $('#practiceBtn', box).onclick = () => openPractice({ topic, q, qi, sample: q.a });
+  $('#favBtn', box).onclick = () => toggleFavorite(key);
   const histBtn = $('#histOpenBtn', box);
   if (histBtn) histBtn.onclick = () => openHistoryFromPanel({ p2: false, topic, qi, q, sample: q.a, rid: past[0].id });
   $('#editBtn', box).onclick = () => {
@@ -1249,6 +1286,7 @@ function renderPart2Panel(topic) {
       <div class="answer-title">话题卡 · ${saved ? '英文答案' : '参考范文'}<span>${esc(topic.name)}</span>${saved ? '' : '<span class="demo-tag">还没写自己的 · 点「编辑答案」改成你的</span>'}${past.length ? `<button class="hist-tag hist-open" type="button" id="histOpenBtn" title="点击回看最近一次复盘">上次 ${Number(past[0].total).toFixed(1)} 分 · 共练 ${past.length} 次 · 回看</button>` : ''}</div>
       <div class="answer-tools">
         <span class="saved-flag" id="savedFlag">${saved ? '✓ ' + savedLabel() : ''}</span>
+        <button class="btn ghost fav-btn${FAV.has(answerKey(topic.id, 0)) ? ' on' : ''}" id="favBtn" type="button" title="加入重点题收藏">${FAV.has(answerKey(topic.id, 0)) ? '★ 已收藏' : '☆ 收藏'}</button>
         <button class="btn ghost" id="playBtn">▶ 听示范</button>
         <button class="btn" id="practiceBtn">开始练习</button>
         <button class="btn primary" id="editBtn">${state.editing ? '完成编辑' : '编辑答案'}</button>
@@ -1300,6 +1338,7 @@ function renderPart2Panel(topic) {
     };
   }
   $('#practiceBtn', box).onclick = () => openPractice({ topic, q: { zh: topic.cue, en: 'You should say: ' + topic.bullets.join(' / '), a: topic.a }, qi: 0, sample: topic.a, p2: true });
+  $('#favBtn', box).onclick = () => toggleFavorite(answerKey(topic.id, 0));
   const p2HistBtn = $('#histOpenBtn', box);
   if (p2HistBtn) p2HistBtn.onclick = () => openHistoryFromPanel({ p2: true, topic, qi: 0, sample: topic.a, rid: past[0].id });
   $('#editBtn', box).onclick = () => {
@@ -2547,6 +2586,9 @@ function renderSettings() {
       status(`恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘`, 'ok');
       const s = await apiGet('/api/state');
       SERVER_STATS = s.stats || SERVER_STATS;
+      FAV.clear();
+      (s.favorites || []).forEach(k => FAV.add(k));
+      saveFavLocal();
       const flat = {};
       Object.keys(s.answers || {}).forEach(k => { flat[k] = sanitizeAnswerHTML(s.answers[k].content || ''); });
       store.answers = Object.assign({}, store.answers, flat);
@@ -2761,6 +2803,8 @@ function renderBank() {
         });
         for (let i = BANK.length - 1; i >= 0; i--) if (BANK[i].id === id) BANK.splice(i, 1);
         Object.keys(HIST).forEach(k => { if (k.startsWith(id + '#')) delete HIST[k]; });
+        Array.from(FAV).forEach(k => { if (k.startsWith(id + '#')) FAV.delete(k); });
+        saveFavLocal();
         if (store.answers) {
           Object.keys(store.answers).forEach(k => { if (k.startsWith(id + '#')) delete store.answers[k]; });
           saveStore();
