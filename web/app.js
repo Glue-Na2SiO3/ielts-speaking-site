@@ -939,9 +939,18 @@ function renderPracticeView() {
   if (rb) rb.onclick = () => {
     /* 从当前搜索结果/状态筛选后的列表里抽，而不是无视筛选在全库里抽 */
     if (!shown.length) { toast('当前筛选下没有可抽的题'); return; }
-    const pick = shown[Math.floor(Math.random() * shown.length)];
+    const cur = list[st.topic];
+    /* 尽量不连续抽到同一题：有别的主题就换主题，只有一个主题就换一道题 */
+    const pool = (shown.length > 1 && cur) ? shown.filter(t => t !== cur) : shown;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
     st.topic = list.indexOf(pick);
-    if (!isP2) st.qi = Math.floor(Math.random() * pick.qs.length);
+    if (!isP2) {
+      let qi = Math.floor(Math.random() * pick.qs.length);
+      if (pick === cur && pick.qs.length > 1 && qi === st.qi) {
+        qi = (qi + 1 + Math.floor(Math.random() * (pick.qs.length - 1))) % pick.qs.length;
+      }
+      st.qi = qi;
+    }
     state.editing = false;
     render();
     savePos();
