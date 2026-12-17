@@ -39,7 +39,14 @@ try:
     first = db.auto_backup()
     today = dt.datetime.now().strftime("%Y%m%d")
     check("首次启动生成当日自动备份", first is not None and first.exists() and first.name == f"app_auto_{today}.db", first)
-    check("自动备份是有效 SQLite 且含用户答案", first is not None and (lambda c: c.execute("SELECT COUNT(*) FROM answers").fetchone()[0] == 1)(sqlite3.connect(first)), "")
+    backup_answers = None
+    if first is not None:
+        bcon = sqlite3.connect(first)
+        try:
+            backup_answers = bcon.execute("SELECT COUNT(*) FROM answers").fetchone()[0]
+        finally:
+            bcon.close()
+    check("自动备份是有效 SQLite 且含用户答案", backup_answers == 1, backup_answers)
     check("同一天再次启动不重复备份", db.auto_backup() is None, "")
 
     print("== 自动备份只保留最近 20 份 ==")
