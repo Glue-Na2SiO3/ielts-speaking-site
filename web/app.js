@@ -2014,7 +2014,7 @@ function renderAI() {
           <option value="local" ${c.asr_mode === 'local' ? 'selected' : ''}>本地离线 · 免费、不要 Key、录音不出本机</option>
           <option value="cloud" ${c.asr_mode === 'cloud' ? 'selected' : ''}>云端 API（OpenAI 兼容）</option>
         </select>
-        <div class="hint">本地模式出厂已带好模型（约 145MB），直接在你 CPU 上跑，不要 Key、录音不出本机，还顺带算出语速和停顿。</div>
+        <div class="hint">本地模式在你 CPU 上跑，不要 Key、录音不出本机，还顺带算出语速和停顿。${c.asr_local_installed ? '已检测到本地模型（data/models/base.en），可直接使用。' : '当前未检测到本地模型（data/models/base.en，约 145MB），本地转写暂不可用；请从发布包获取或放入模型文件。'}</div>
       </div>
       <div id="aiAsrCloud">
         <div class="ai-grid2">

@@ -2,7 +2,7 @@
 
 一个装在自己电脑上的雅思口语练习网站：按真实考试节奏计时说口语、录音回放、本地/云端语音转写、规则或大模型复盘，并把每个人的答案、复盘、自建题库和设置分开保存。**数据只存在本机**，不联网也能用（本地规则评分 + 本地 Whisper 转写）。
 
-当前版本：`v1.3.0`（FastAPI + SQLite + 原生 JS，无需 Node 构建）
+当前版本：`v1.4.0`（FastAPI + SQLite + 原生 JS，无需 Node 构建）
 
 ---
 
@@ -21,6 +21,7 @@
 - **四维评分**：流利度、词汇、语法、结构，9 分制总分 + 亮点 + 可执行改进建议 + 大模型"改写成可背版本"；目标分透传给大模型。
 - **填充词识别修正**：`I like coding` / `would like to` 中的实义动词 like 不再被误判为填充词，只统计 `, like,` 等口头禅用法。
 - **历史复盘回看**：题目页「上次 x.x 分 · 共练 n 次 · 回看」以及复盘弹窗里的每次分数按钮，可打开完整历史复盘（当时转写、分项、点评、改写）；接口按用户隔离。
+- **历史录音回听**：新版复盘会自动关联当次录音；打开历史复盘可直接播放当时的录音（`GET /api/recordings/{id}/audio`，按用户隔离，录音文件缺失会友好提示）。
 - **存为我的答案 / 复制复盘**：一键把本次说的版本存成题目答案。
 
 ### 学习数据与多用户
@@ -29,7 +30,8 @@
 - **我的设置**：称呼、考试日期倒计时、目标分、每日目标；考试已过会显示已过天数。
 - **我的答案自动保存**：本地即时保存 + 500ms 防抖同步服务端；断网/服务端失败进入本地待同步队列，恢复后自动补传；**删库重来后旧浏览器缓存不会再偷偷把答案灌回去**。
 - **答案安全**：粘贴只接受纯文本；保存/渲染走富文本白名单（仅 `p/br/div/span/mark/b/strong/em/i/u/ul/ol/li/blockquote`，仅保留高亮 class），过滤脚本、图片、外链样式；前后端英文词数口径一致。
-- **导出**：导出当前话题（含我的答案与参考范文）、导出全部答案（服务端去标签纯文本）、导出我的数据备份（答案 + 复盘分数历史 + 设置）、我的题库导入/导出/模板。
+- **导出**：导出当前话题（含我的答案与参考范文）、导出全部答案（服务端去标签纯文本）、导出我的数据备份（答案 + **完整复盘转写/点评/改写** + 设置，版本 3；录音文件不包含）、我的题库导入/导出/模板。
+- **备份恢复**：恢复完整复盘细节、按 `question_id + 总分 + 时间` 去重不刷屏、兼容旧版只有总分的备份；自动剥离备份里的 `recording_id`，防止录音串到别人；题目已被删除的复盘跳过。
 
 ### 其它
 - **离线模式**：直接打开 `web/index.html` 也能练，数据存浏览器 localStorage；离线点用户头像会有「继续离线使用」可关闭弹窗。
@@ -68,7 +70,7 @@
 **关键数据流**
 - 启动：`GET /api/health` → 有口令则先输入 → `GET /api/users` 选用户 → `GET /api/state` 灌入答案/历史/统计 → 合并本地待同步队列并补传。
 - 保存答案：前端先写 localStorage 并登记待同步队列 → 500ms 防抖 `PUT /api/answers/{qid}` → 成功后清队列；失败每 5 秒重试；404 直接丢弃失效缓存。
-- 练习：`POST /api/practice`（multipart 录音）→ 线程池内本地/云端转写 → 存录音记录（数据库只存相对文件名）→ 前端拿到转写 → `POST /api/review` → 存复盘记录并返回报告。
+- 练习：`POST /api/practice`（multipart 录音）→ 仅当转写真正可用时在线程池内本地/云端转写（本地模型缺失不会偷偷联网下载）→ 存录音记录（数据库只存相对文件名）→ 前端拿到 `recording_id` 与转写 → `POST /api/review` 带上 `recording_id` → 存复盘记录并返回报告。
 - 复盘：`scoring.review` 先尝试大模型；未配置密钥直接走规则；调用失败/返回格式异常回退规则并写入 `fallback_reason`。
 
 ---
@@ -78,7 +80,7 @@
 ### 前置
 - Windows 10/11（macOS/Linux 也可手动运行），Python 3.10+（安装时勾选 `Add python.exe to PATH`）
 - 首次安装依赖需要联网（约 200MB）；之后离线可用
-- 想做本地语音转写：需要 `faster-whisper` + `av`（`requirements.txt` 已包含），模型放 `data/models/base.en/`（约 145MB，仓库不提交，可自动下载或从发布包获取）
+- 想做本地语音转写：需要 `faster-whisper` + `av`（`requirements.txt` 已包含），模型放 `data/models/base.en/`（约 145MB，仓库不提交，可从发布包获取或手动放入；缺失时本地转写视为未启用，不会在录音上传时偷偷联网拉模型）
 
 ### 方式 A：一键启动（推荐）
 双击 `启动网站.bat`：
@@ -112,7 +114,7 @@ python -m venv .venv
 | `LOCAL_ASR_MODEL` | `base.en` | 本地模型名/路径 |
 
 ### 语音转写说明
-- 默认本地离线：模型目录 `data/models/base.en/`（`model.bin` 存在才算可用），首次调用慢几秒。
+- 默认本地离线：模型目录 `data/models/base.en/`（`model.bin` 存在才算可用；设置面板会显示「已检测到本地模型 / 当前未检测到」），首次调用慢几秒。
 - 云端：选支持 `/audio/transcriptions` 的服务（硅基流动 `FunAudioLLM/SenseVoiceSmall`、Groq `whisper-large-v3`、OpenAI `whisper-1`）；DeepSeek / 豆包 / 通义没有该兼容接口。
 - 上传限制 25MB；空文件、不存在的题目会直接拒绝；扩展名白名单外统一按 `.webm` 存档。
 
@@ -177,7 +179,7 @@ speaking-site/
 | `topics` | `id TEXT PK`, `part 1/2/3`, `seq`, `name`, `name_en`, `cue`, `bullets(JSON)`, `sample`, `user_id` | 主题/话题卡；内置 id 如 `p1-01`、`p2-01`、`p3-01`，自建 id 形如 `u{uid}c{part}-{序号}` |
 | `questions` | `id TEXT PK`（`主题id#序号`）, `topic_id`, `seq`, `q_zh`, `q_en`, `sample`, `logic` | 题目；Part 2 一题一卡 `#0` |
 | `answers` | `user_id`, `question_id`, `content(富文本)`, `words`, `updated_at`，PK(`user_id`,`question_id`) | 我的答案；`words` 为去 HTML 后的英文词数 |
-| `reports` | `id PK`, `user_id`, `question_id`, `transcript`, `total`, `payload(JSON 完整报告)`, `created_at` | 复盘记录；索引 `idx_r_q(question_id)`、`idx_r_u(user_id)` |
+| `reports` | `id PK`, `user_id`, `question_id`, `transcript`, `total`, `payload(JSON 完整报告，新报告含 `recording_id`)`, `created_at` | 复盘记录；索引 `idx_r_q(question_id)`、`idx_r_u(user_id)` |
 | `recordings` | `id PK`, `user_id`, `question_id`, `path`（相对 `data/audio` 文件名，兼容旧绝对路径）, `bytes`, `transcript`, `created_at` | 录音存档；删除主题/用户/孤儿清理时同步删磁盘文件 |
 | `ai` | `user_id PK`, `data(JSON)` | 每用户模型/密钥配置（`provider/base_url/model/api_key/asr_*`） |
 | `meta` | `key PK`, `value` | 内部元信息（`seeded` 等） |
@@ -212,13 +214,14 @@ speaking-site/
 | DELETE | `/api/topics/{id}` | 删除自建主题（连带题目/答案/复盘/录音文件；内置 400） |
 | PUT | `/api/answers/{qid}` | 保存答案 `{content}`；去标签无英文词视为清空并删除；`words` 为去 HTML 词数 |
 | DELETE | `/api/answers/{qid}` | 删除答案 |
-| POST | `/api/review` | 复盘 `{question_id, transcript, band_hint?}`；返回 `id/total/dims/good/bad/rewrite?/engine/fallback_reason?`；空文本 400、题目不存在 404 |
+| POST | `/api/review` | 复盘 `{question_id, transcript, band_hint?, recording_id?}`；`recording_id` 必须是自己名下且同题的录音，否则忽略不影响评分；返回 `id/total/dims/good/bad/rewrite?/engine/fallback_reason?/recording_id?`；空文本 400、题目不存在 404 |
 | GET | `/api/reports/{report_id}` | 查看某次历史复盘详情（`report` 为完整 payload、`transcript` 为当时原文；只能看自己的，跨用户 404） |
-| POST | `/api/practice` | multipart：`question_id` + `audio`（≤25MB，空文件 400）→ 存档并尝试转写；返回 `file/bytes/transcript/speech/asr` |
+| POST | `/api/practice` | multipart：`question_id` + `audio`（≤25MB，空文件 400）→ 存档，转写可用时再转写；返回 `recording_id/file/bytes/transcript/speech/asr` |
+| GET | `/api/recordings/{recording_id}/audio` | 回听自己的历史录音（返回音频文件流；别人的录音/不存在 404；未带用户头 401） |
 | GET | `/api/export/topic/{id}` | 导出当前主题纯文本（含参考范文与我的答案） |
 | GET | `/api/export/answers` | 导出全部答案纯文本（抬头含用户名/时间/题数） |
-| GET | `/api/backup` | 当前用户备份 JSON：`user/profile/answers/reports`（分数历史） |
-| POST | `/api/restore` | 恢复备份 `{answers?, profile?, reports?}`（校验日期/范围，空答案跳过，复盘按轻量分数去重导入） |
+| GET | `/api/backup` | 当前用户备份 JSON（`version: 3`）：`user/profile/answers/reports`（复盘含 `transcript` 与完整 `payload`；不含录音文件） |
+| POST | `/api/restore` | 恢复备份 `{answers?, profile?, reports?}`（校验日期/范围，空答案跳过；复盘支持完整/旧版轻量两种格式，按 `question_id+total+created_at` 去重，剥离 `recording_id`） |
 | GET | `/api/ai` | 读当前用户模型配置（密钥只回掩码 `****后四位`）+ 可选服务商列表 |
 | PUT | `/api/ai` | 保存模型/密钥/转写配置，立即生效（密钥留空表示不修改） |
 | DELETE | `/api/ai/key` | 清空当前用户密钥，退回本地规则引擎 |
@@ -241,9 +244,11 @@ speaking-site/
 | `test_iter4.py` | 上传空文件/非法扩展名/不存在题目、删主题/用户清录音、恢复校验 | 10 |
 | `test_iter5.py` | 今日已练去重、今日复盘次数、连续打卡、平均分、state 带统计 | 8 |
 | `test_iter6.py` | 历史复盘详情、跨用户 404、不带用户头 401 | 8 |
+| `test_iter7.py` | 复盘关联录音、历史录音读取、跨用户/错题/不存在录音忽略与隔离 | 11 |
+| `test_iter8.py` | 备份 v3 含完整转写/payload、跨用户恢复、重复恢复去重、旧版轻量备份兼容、剥离 `recording_id` | 17 |
 
-最近一次运行：**9 个脚本全部通过（119 项检查）**。  
-前端关键交互（离线同步/旧缓存不复活、粘贴白名单防 XSS、浮层重开不串录音、麦克风授权竞态、口令输入、学习统计、历史回看、离线弹窗关闭）已通过浏览器端到端手工验证。
+最近一次运行：**11 个脚本全部通过（147 项检查）**。  
+前端关键交互（离线同步/旧缓存不复活、粘贴白名单防 XSS、浮层重开不串录音、麦克风授权竞态、口令输入、学习统计、历史回看、历史录音回放、离线弹窗关闭）已通过浏览器端到端手工验证。
 
 ---
 
@@ -268,8 +273,8 @@ speaking-site/
 - [x] 设置页考试已过天数展示修正
 
 ### P2 / 后续可做（建议优先级从高到低）
-- [ ] **历史录音回放**：增加 `/api/recordings/{id}` 读取接口，在历史复盘中播放当时录音（当前只有本次录音可本地回放）
-- [ ] **完整备份**：`/api/backup` 与 `restore` 补齐完整复盘 payload 与转写（目前历史只恢复分数）
+- [x] **历史录音回放**：新报告自动关联 `recording_id`，历史复盘内可回听当时录音（按用户隔离）✅
+- [x] **完整备份**：`/api/backup` v3 与 `restore` 支持完整复盘 payload 与转写，兼容旧备份并去重 ✅
 - [ ] **练习设置**：自定义准备/作答时长、Part 2 备注提纲、快捷键（空格开始/结束）
 - [ ] **错题/薄弱项视图**：按分项分数聚合低分题，生成考前复习清单
 - [ ] **移动端体验**：小屏摸屏布局与录音按钮优化
@@ -294,7 +299,9 @@ speaking-site/
 | `f0e4d7c` | feat: 今日目标进度、连续打卡、平均分 |
 | `78b7609` | feat: 历史复盘详情 + 转写线程池 + 回退提示优化 |
 | `58e1080` | feat: 题目页历史分可点击回看 |
-| 本次 | docs: 补充 README、功能列表、部署教程、接口与数据表说明，打包排除新增测试脚本 |
+| `823b893` | docs: 补充 README、功能列表、部署教程、接口与数据表说明 |
+| `955b084` | feat: 历史复盘可回听当时录音，接口按用户隔离；本地转写不可用时不再尝试转写 |
+| 本次 | feat: 备份升级为完整复盘（v3）并兼容旧备份；本地模型状态提示；文档/测试计数更新 |
 
 ---
 
@@ -302,7 +309,8 @@ speaking-site/
 
 - 这是**单机本地应用**：多用户是同一台电脑上的"分人记录"，不是带密码的账号体系；对公网使用请务必设置 `ACCESS_TOKEN` 并挂 HTTPS 反向代理。
 - 本地语音转写模型（`data/models/base.en`，约 145MB）**不纳入 Git**（超过 GitHub 单文件限制）；发布压缩包由 `tools/pack.py` 按需带入。
-- 历史复盘详情只对升级后新产生的报告包含完整 `payload`；更早的或从备份恢复的轻量报告只有总分，界面会明确提示"来自备份，只保存了总分"。
+- 历史复盘详情与录音回放对升级后新产生的报告生效（旧报告通常已有完整 `payload`，可看详情；但没有关联录音）；从旧版轻量备份恢复的记录只有总分，界面会明确提示"来自备份，只保存了总分"。JSON 备份不包含录音文件。
+- 本地模型目录缺失时本地转写会自动停用（设置面板会提示未检测到模型），不会在录音上传时联网拉取模型。
 - AI 点评依赖所选服务商的 OpenAI 兼容程度；失败会自动回退规则评分并展示原因，不影响继续练习。
 
 ---
