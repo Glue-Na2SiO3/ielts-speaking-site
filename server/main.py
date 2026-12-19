@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.12.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.13.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -938,6 +938,13 @@ def restore(body: RestoreIn, uid: int = Depends(current_user)):
     mock_added = db.import_mocks(uid, body.mocks or [])
     return {"ok": True, "restored": n, "reports": reps, "favorites": fav_added, "phrases": phr_added,
             "mocks": mock_added, "stats": db.stats(uid)}
+
+
+@app.delete("/api/practice-data", dependencies=[Depends(auth)])
+def clear_practice_data(uid: int = Depends(current_user)):
+    """清空当前用户的练习记录（答案 / 复盘 / 录音 / 收藏 / 表达本 / 模考记录），保留账号、设置、AI 配置与自建题库。"""
+    cleared = db.clear_practice_data(uid)
+    return {"ok": True, "cleared": cleared, "stats": db.stats(uid)}
 
 
 # ---------------- 静态站点 ----------------

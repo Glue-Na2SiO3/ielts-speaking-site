@@ -536,6 +536,25 @@ def delete_user(uid: int) -> bool:
     return True
 
 
+def clear_practice_data(uid: int) -> dict:
+    """清空某个用户的练习记录，保留账号、设置、AI 配置与自建题库（v3.13）。"""
+    con = connect()
+    try:
+        paths = [r["path"] for r in con.execute(
+            "SELECT path FROM recordings WHERE user_id=?", (uid,)
+        ).fetchall()]
+    finally:
+        con.close()
+    with _lock, session() as con:
+        counts = {}
+        for table, key in (("answers", "answers"), ("reports", "reports"), ("recordings", "recordings"),
+                           ("favorites", "favorites"), ("phrases", "phrases"), ("mock_exams", "mocks")):
+            cur = con.execute(f"DELETE FROM {table} WHERE user_id=?", (uid,))
+            counts[key] = max(0, int(cur.rowcount if cur.rowcount is not None else 0))
+    _remove_audio_files(paths)
+    return counts
+
+
 # ---------------- 读 ----------------
 def topics(part: int | None = None, uid: int | None = None) -> list[dict]:
     con = connect()

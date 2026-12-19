@@ -5277,8 +5277,9 @@ function renderSettings() {
         <button class="ai-btn" id="backupBtn" type="button">导出我的数据（JSON）</button>
         <button class="ai-btn" id="restoreBtn" type="button">从备份恢复</button>
         <input type="file" id="restoreFile" accept=".json" style="display:none">
+        <button class="ai-btn" id="clearPracticeBtn" type="button" style="color:#B4593F" title="清空答案、复盘、录音、收藏、表达本、模考记录，保留账号、设置与自建题库">清空我的练习记录</button>
       </div>
-      <div class="hint">导出的是答案 + 复盘记录 + 设置，换电脑或重装后能恢复。录音文件不包含在内。</div>
+      <div class="hint">导出的是答案 + 复盘记录 + 设置，换电脑或重装后能恢复。录音文件不包含在内。「清空我的练习记录」会删除答案、历史复盘、录音、收藏、表达本和模考记录，<b>保留账号、设置与自建题库</b>，删了拿不回来（建议先导出备份或先点底部「导出我的数据」）。</div>
 
       <div class="ai-foot" style="margin-top:18px">
         <button class="ai-btn primary" id="setSave" type="button">保存设置</button>
@@ -5463,6 +5464,62 @@ function renderSettings() {
       document.getElementById('setStatus').textContent = `恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘${r.favorites ? '、' + r.favorites + ' 条收藏' : ''}${r.phrases ? '、' + r.phrases + ' 句好句' : ''}`;
     } catch (e) { status('恢复失败：' + e.message, 'err'); }
     ev.target.value = '';
+  };
+
+  /* 清空我的练习记录（v3.13）：两步确认；删除答案 / 复盘 / 录音 / 收藏 / 表达本 / 模考记录，保留账号、设置、AI 配置与自建题库 */
+  $s('clearPracticeBtn').onclick = async () => {
+    const btn = $s('clearPracticeBtn');
+    if (btn.dataset.confirm !== '1') {
+      btn.dataset.confirm = '1';
+      btn.textContent = '再点一次，确认清空';
+      btn.style.color = '#B42318';
+      status('将清空答案、历史复盘、录音、收藏、表达本和模考记录；账号、设置与自建题库保留。再点一次确认', '');
+      setTimeout(() => {
+        if (btn.isConnected && btn.dataset.confirm === '1') {
+          btn.dataset.confirm = '';
+          btn.textContent = '清空我的练习记录';
+          btn.style.color = '#B4593F';
+        }
+      }, 4000);
+      return;
+    }
+    btn.dataset.confirm = '';
+    btn.disabled = true;
+    btn.textContent = '清空中…';
+    try {
+      let clearedTxt = '';
+      if (API.on) {
+        const r = await apiSend('DELETE', '/api/practice-data');
+        const c = (r && r.cleared) || {};
+        clearedTxt = `删除 ${c.answers || 0} 条答案、${c.reports || 0} 条复盘、${c.favorites || 0} 条收藏、${c.phrases || 0} 句好句、${c.mocks || 0} 条模考记录`;
+        SERVER_STATS = (r && r.stats) || null;
+      } else {
+        clearedTxt = '已清空本机练习记录（离线模式）';
+      }
+      /* 同步清理浏览器缓存：答案 / 待同步队列 / 收藏 / 表达本 / 历史分数 / 离线模考记录 */
+      store.answers = {};
+      saveStore();
+      pendingAnswers.clear();
+      try { savePendingMap({}); } catch (e) {}
+      FAV.clear();
+      saveFavLocal();
+      PHRASE_BOOK = [];
+      savePhrasesLocal();
+      paintPhrasesDot();
+      Object.keys(HIST).forEach(k => delete HIST[k]);
+      try { localMocksSet([]); } catch (e) {}
+      try { refreshStats(); } catch (e) {}
+      render();
+      renderSettings();
+      const st2 = document.getElementById('setStatus');
+      if (st2) { st2.textContent = '✓ 已清空练习记录：' + clearedTxt + '（账号与设置已保留）'; st2.className = 'ai-status ok'; }
+      toast('已清空练习记录，账号与设置已保留');
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = '清空我的练习记录';
+      btn.style.color = '#B4593F';
+      status('清空失败：' + e.message, 'err');
+    }
   };
 
   if (!API.on) status('后端没连上，设置只存在这台浏览器', '');
