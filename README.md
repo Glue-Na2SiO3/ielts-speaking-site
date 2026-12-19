@@ -11,7 +11,7 @@
 [![Vanilla JS](https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?logo=javascript&logoColor=black)](#-技术架构)
 [![Local First](https://img.shields.io/badge/Local--First-Offline%20Ready-7C8A66)](#-隐私与安全)
 [![Tests](https://img.shields.io/badge/Tests-720%20passed-brightgreen)](#-测试与质量保障)
-[![Version](https://img.shields.io/badge/Version-v3.25.0-B4795C)]()
+[![Version](https://img.shields.io/badge/Version-v3.26.0-B4795C)]()
 
 [✨ 功能亮点](#-功能亮点) · [🚀 快速开始](#-快速开始) · [🏗️ 技术架构](#-技术架构) · [📖 接口与数据表](#-接口说明) · [🧪 测试](#-测试与质量保障) · [🗺️ 后续计划](#-优化清单与路线图)
 
@@ -130,7 +130,7 @@
 - **首屏加载体验与提速（v3.16）**：`index.html` 内置首屏启动骨架屏（3 张统计卡 + 2 块面板的 shimmer 占位与「正在加载题库与页面…」提示，`#work aria-busy="true"`），JS 加载前就有完整布局、不白屏；连接本机服务期间继续显示同一套骨架屏（「正在连接本机服务，马上就好…」）；`data.js` / `extras.js` 加 `rel="preload"` 提前并行拉取；`<noscript>` 提示需开启 JavaScript；启动时原本串行的 `loadAI / loadProfile / loadBank` 三个请求改为 `Promise.all` 并行（减少 2 个来回），并记录 `window.__bootMs` 到 `<html data-boot-ms>` 方便性能观测；390px 窄屏骨架屏 0 横向溢出（第三张统计卡自动隐藏）。
 - **备份恢复补齐模考记录（v3.23）**：「我的设置 → 从备份恢复」之前只恢复答案 / 设置 / 复盘 / 收藏 / 表达本，漏了备份文件里的模考记录（后端 `/api/restore` 与导出早已支持）；现在会一并提交 `mocks` 并恢复（去重计数），设置底部状态与 toast 会显示「恢复成功：x 条答案、y 条历史复盘、…、z 条模考记录」，同时刷新本机模考缓存与统计；设置里的备份说明也更新为「答案 + 历史复盘（含逐句诊断 / 发音预估 / 考官追问）+ 收藏 + 表达本 + 模考记录 + 设置」。
 - **四套主题对比度审计（v3.25）**：逐主题（暖阳米 / 青竹林 / 海盐蓝 / 暮霞紫）用 WCAG 对比度公式实测 20 个关键文字元素，发现辅助文字 `--ink-3` 对卡片底色只有 2.8–3.4:1、发音分数 `--accent` 3.8–4.45:1 → 四套主题统一把 `--ink-3` 压深（暖 `#756D5B` / 森 `#5F725A` / 海 `#586D77` / 暮 `#665863`），发音预估分数改用 `--accent-ink`，快速点评卡 / 轻练习徽章 / 薄弱 chip / 删除确认色改用主题变量（`--quick-bg / --quick-line / --tag-warm-bg / --tag-warm-line / --tag-warm-ink / --danger-ink`），冷色与紫色主题下不再出现突兀的暖米色硬编码；复测四套主题 20 个元素全部 ≥ 4.5:1（最低 4.70–5.91）。
-- **键盘快捷键**：练习浮层内 `空格 / 回车` 开始、切换作答、结束；输入框内不误触发。
+- **全局快捷键与帮助面板（v3.26）**：`Ctrl/⌘ + K` 关闭浮层并聚焦左侧搜索框（非练习分类页先切回热身快问）；`?`（输入框外）打开「⌨️ 快捷键帮助」面板，用 `kbd` 键帽列出全部快捷键；`Alt + ← / →` 切换上一题 / 下一题并 toast 提示；`F` 收藏 / 取消收藏当前题；`Esc` 逐层关闭。帮助面板可从三处打开：`?`、左下角「我的设置 → ⌨️ 快捷键帮助」、菜单最底部「⌨️ 快捷键帮助」；输入框 / 下拉框 / 可编辑区域与浮层打开时不误触发。练习浮层内 `空格 / 回车` 开始、切换作答、结束保持不变。
 - **口语要点 & 高分表达**：答题结构、扣分点、连接词、救场句、句型收藏，支持浏览器朗读。**高分表达 v3.20 扩到 5 组 44 条**——新增「讨论与收束」分组 12 条 Part 3 句型（`That's a fair point, but…` / `It really depends on the situation.` / `There are two sides to this issue.` / `A good example of this is…` / `On the one hand… on the other hand…` / `What matters most is…` / `From a wider perspective,` / `This is partly because…` / `All things considered,` 等），点句朗读、点 ＋ 收进表达本，面板顶部自动显示 44 条。
 - **录音与回放**：浏览器直接录音；历史复盘里可回听当时的录音（按用户隔离）。
 - **本地语音转写**：faster-whisper 离线转写，免费、不要 Key、录音不出本机；也支持云端 OpenAI 兼容转写。
@@ -502,6 +502,7 @@ speaking-site/
 - [x] v3.6 录音草稿本机缓存：IndexedDB 自动保存录音 / 转写 / 语音指标，刷新或关闭后可「恢复草稿 / 丢弃」，7 天过期、按用户隔离、生成复盘或重录后清理，恢复后录音重新保存到服务端
 - [x] v3.7 AI 考官追问：`POST /api/followup`（大模型优先，离线模板回退：Part 1/2/3 模板 + 回答关键词 + 不重复追问）；复盘页追问区块（打字机动画、中文翻译、答题提示、换一个追问、朗读追问、写入 Markdown）；新增 `test_iter14.py`（35 项）
 - [x] v3.8 话题标记：薄弱话题 / 当季新题 / 保留题标记（题目面板一键切换 + 题季下拉），状态下拉新增三类筛选与数量，话题列表显示 ⚠ / 🆕 / 📚 图标；`profile.topic_marks` 服务端校验 / 隔离 / 备份恢复；新增 `test_iter15.py`（20 项）
+- [x] v3.26 全局快捷键与帮助面板：`Ctrl/⌘+K` 聚焦搜索、`?` 打开快捷键帮助（7 行键帽说明）、`Alt+←/→` 换题、`F` 收藏、输入框内不误触发；设置与菜单新增帮助入口；`app.js?v=80` / `styles.css?v=52`
 - [x] v3.25 四套主题对比度审计：`--ink-3` 四主题压深到 ≥4.7:1、发音分数用 `--accent-ink`、快速点评 / 薄弱标记 / 删除确认改用主题变量；实测四套主题 × 20 个关键元素 0 项低于 4.5:1；`styles.css?v=51`
 - [x] v3.24 文档截图刷新：用 8769 临时服务重新截取 `docs/screenshots/` 的 practice / review / report / song / vocab / phrases 六张截图（1296×841，反映话题标记、完整评估复盘、学习报告 PDF 按钮、30 首歌单、18 话题词伙、表达本搜索筛选），同步 README 图片 alt 说明与文档；截图总大小 2.0MB
 - [x] v3.23 备份恢复补齐模考记录：`restoreFile.onchange` 补传 `mocks`、状态 / toast 显示模考条数、恢复后写入本机模考缓存并刷新统计、备份说明文案更新；`app.js?v=79`
@@ -578,6 +579,7 @@ speaking-site/
 - `v2.1.0` **氛围与深度**：参考主流口语 / 听力学习产品新增四项——🎧「每日一听英文歌」（`web/extras.js` 24 首歌单按日期轮换，含推荐语、听法、3 个可朗读可收藏的表达、本周歌单、换一首与正版搜索链接，不内嵌版权音频）；🎧「逐句精听」（范文拆句、单句朗读、连播全文、盲听遮原文 / 看原文 / 再遮住、收进表达本）；⚡「60 秒快问快答」（Part 1 随机热身题、60 秒倒计时、下一题 / 跳过 / 提前结束、本地最佳纪录与破纪录庆祝）；学习报告新增「最近 12 周练习热力图」与「10 枚成就徽章」（`/api/progress` 增加 `heatmap / achievements / max_streak / answers_count / phrases_count`，离线模式本地同口径计算）；顶栏加「🎧 每日一听」胶囊按钮；`test_progress.py` 扩到 56 项
 - `v2.2.0` **全真模考 + 听歌打卡**：顶栏「🎓 模考」与菜单新增「全真模考」——按考试顺序「热身快问 3 题 → 话题卡独白 1 张 → 深度讨论 2 题」三关连练一套（共 6 题，沿用平时计时与复盘流程，标题/复盘带「🎓 全真模考 x/6」徽章，复盘主按钮变「下一关 →」），练完出「模考小结」（整套平均对照目标、完成题数、最高部分、三部分各自平均并标出最弱项与建议、每题本次得分可点回题目，可查看学习报告或再考一套）；每日一听新增「○ 今天听过了」打卡与本周歌单「已听打卡 x / 7」✓ 标记（本机按用户保存）；窄屏隐藏顶栏模考胶囊、菜单里照常进入；版本 2.2.0
 - `v3.0.0` **深度学习闭环**：① 模考记录——新增 `mock_exams` 表与 `GET/POST/DELETE /api/mocks`，模考小结自动存档（离线存本机），新增「🎓 模考记录」面板（次数 / 最高 / 最近 / 对比上次 / 最近 10 次走势 / 历次列表 / 点一条看详情与逐题得分 / 两步删除），学习报告新增「全真模考记录」区块，随备份恢复迁移并每人保留最近 100 次；② 逐句精听升级「跟读录音对比」——每句可 🎤 跟读（MediaRecorder），录完可 ▶ 我的 / 🎤 重录 / ×，和 ▶ 听 交替对比，仅当前页面不落盘，关掉自动停录音、释放麦克风与 URL，无权限有中文提示；③ 新增「📚 话题词伙」——`web/extras.js` 内置 10 个高频话题 × 8 个地道词伙与原创例句（带中文释义），入口在口语要点标签 / 高分表达 / 菜单，可朗读词伙与例句、一键把「词伙 — 中文」收进表达本；④ 每日一听新增「连续听歌 x 天 🔥」、5 天鼓励与 7 天集满奖励横幅；新增 `test_mocks.py`（33 项）
+- `v3.26.0` **全局快捷键与帮助面板**：`web/app.js` 新增 `openShortcutHelp()`（`sheetShell` 渲染 7 行键帽说明：Ctrl/⌘+K、?、F、Alt+←/→、空格/回车、Esc、Enter）、`shortcutTypingTarget()` / `shortcutOverlayOpen()` 守卫与全局 `keydown`：Ctrl/⌘+K 逐层关闭 sheet / 设置 / 题库 / 菜单 / AI 并聚焦 `#searchInput`，`?` 打开帮助，Alt+←/→ 轮换主题并 toast，F 点击 `#favBtn`，输入框 / 浮层内不触发；设置底部新增 `#setShortcutsBtn`「⌨️ 快捷键帮助」、菜单新增「⌨️ 快捷键帮助」项、练习浮层快捷键提示补齐；`web/styles.css` 追加 `.sc-list / .sc-row / .sc-keys kbd / .sc-desc` 样式（560px 以下纵向换行）；`app.js?v=80` / `styles.css?v=52`
 - `v3.25.0` **四套主题对比度审计**：`web/styles.css` 追加主题对比度覆写：`:root` / `forest` / `ocean` / `dusk` 各自设置 `--ink-3`（#756D5B / #5F725A / #586D77 / #665863，均 ≥4.7:1）与 `--quick-bg / --quick-line / --tag-warm-bg / --tag-warm-line / --tag-warm-ink / --danger-ink`；`.mode-badge.quick`、`.mark-chip.weak.on`、`.mark-chip:hover`、`.report-quick`、`.pron-score`、`.diag-wrong`、`.ph-del.armed` 改为引用主题变量；`styles.css?v=51`
 - `v3.23.0` **备份恢复补齐模考记录与提示**：`web/app.js` 的 `restoreFile.onchange` 提交体加入 `mocks: Array.isArray(data.mocks) ? data.mocks : []`；新增 `buildRestoreMsg(res)` 统一拼装「答案 / 历史复盘 / 收藏 / 表达本 / 模考记录」恢复数量，状态栏与 toast 同文案；恢复后若有 mocks 写入 `localMocksSet` 并 `refreshStats()`；设置里的备份说明更新为包含模考记录的完整清单；`app.js?v=79`
 - `v3.22.0` **我的表达本搜索与来源筛选**：`web/app.js` 新增 `phQuery / phSource` 状态与 `PHRASE_SRC_LABEL` 补全（话题词伙 / 每日一听），`openPhrasesSheet` 重置筛选，`renderPhrasesSheet` 增加 `#phSearch` 搜索框（composition 事件兼容中文输入法，重绘后恢复焦点与光标）、`#phSourceSel` 来源下拉（各来源计数）、筛选计数与 `#phClear / #phResetFilter` 清空筛选、无匹配空状态，导出 txt 按当前 `shown` 输出并注明筛选数量；`ph-row` 的 `data-id` 改用 `esc(JSON.stringify(p.id))` 并在读取时 try/catch 兼容旧备份字符串 id；`web/styles.css` 新增 `.ph-filter` 样式（窄屏搜索框整行、下拉自适应）；`app.js?v=78` / `styles.css?v=50`

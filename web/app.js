@@ -3634,7 +3634,7 @@ function renderPracticeModal() {
           <button class="btn ghost" id="skipBtn">跳过录音，直接复盘</button>
           ${p.sample && String(p.sample).trim() ? '<button class="btn ghost" id="readyReadBtn" type="button" title="先听一遍参考范文再开口">▶ 听范文</button>' : ''}
         </div>
-        <div class="hint-line" style="margin-top:12px">快捷键：空格 / 回车开始 · Esc 关闭（输入框内不触发）</div>
+        <div class="hint-line" style="margin-top:12px">快捷键：空格 / 回车开始 · Alt+←/→ 换题 · Ctrl/⌘+K 搜索 · ? 快捷键帮助 · Esc 关闭（输入框内不触发）</div>
       </div>`;
     $('#mClose').onclick = closePractice;
     bindP2Notes(p);
@@ -5356,6 +5356,7 @@ function renderSettings() {
       <div class="ai-foot" style="margin-top:18px">
         <button class="ai-btn primary" id="setSave" type="button">保存设置</button>
         <button class="ai-btn" id="onboardBtn" type="button">新手引导</button>
+        <button class="ai-btn" id="setShortcutsBtn" type="button" title="查看全局快捷键与练习按键">⌨️ 快捷键帮助</button>
         <span class="ai-status" id="setStatus"></span>
       </div>
     </div>`;
@@ -5363,6 +5364,8 @@ function renderSettings() {
   const $s = id => document.getElementById(id);
   $s('setClose').onclick = closeSettings;
   $s('onboardBtn').onclick = () => { closeSettings(); openOnboarding(); };
+  const scHelpBtn = $s('setShortcutsBtn');
+  if (scHelpBtn) scHelpBtn.onclick = () => { closeSettings(); openShortcutHelp(); };
   $s('navReset').onclick = () => {
     box.querySelectorAll('[data-nav]').forEach(inp => { inp.value = ''; });
     status('已清空自定义名字，点「保存设置」生效', '');
@@ -5665,6 +5668,7 @@ function openMenu() {
       <button class="menu-item" data-act="user" type="button">切换 / 新建用户<span>各记各的</span></button>
       <button class="menu-item" data-act="export" type="button">导出全部答案<span>.txt</span></button>
       <button class="menu-item" data-act="onboard" type="button">新手引导<span>一步一步教你怎么用</span></button>
+      <button class="menu-item" data-act="help" type="button">⌨️ 快捷键帮助<span>Ctrl/⌘+K 搜索 · ? 帮助 · Alt+←/→ 换题 · F 收藏</span></button>
     </div>`;
   document.getElementById('menuOverlay').classList.add('show');
   document.getElementById('menuClose').onclick = closeMenu;
@@ -5685,6 +5689,7 @@ function openMenu() {
       if (act === 'user') showLogin();
       if (act === 'export') exportAllAnswers();
       if (act === 'onboard') openOnboarding();
+      if (act === 'help') openShortcutHelp();
     };
   });
 }
@@ -6878,6 +6883,91 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (onboardShown()) { closeOnboarding(); return; }
     closePractice();
+  }
+});
+
+/* ---------------- 快捷键帮助（v3.26）与全局快捷键 ---------------- */
+function openShortcutHelp() {
+  stopSpeak(true);
+  cleanupIntensive();
+  const rows = [
+    ['Ctrl / ⌘ + K', '聚焦左侧搜索框（当前不在练习分类页时自动切到热身快问；会先关掉设置 / 题库 / 菜单等浮层）'],
+    ['?', '打开快捷键帮助（输入框、下拉框、可编辑区域里不触发；浮层打开时不叠加）'],
+    ['F', '收藏 / 取消收藏当前题目（练习分类页，浮层打开时不触发）'],
+    ['Alt + ← / →', '上一题 / 下一题（练习分类页切换主题，不改变当前编辑状态）'],
+    ['空格 / 回车', '练习浮层：开始计时 → 开始作答 → 结束作答（焦点在按钮或输入框时不拦截）'],
+    ['Esc', '逐层关闭当前弹层 / 面板 / 新手引导'],
+    ['Enter', '在手动添加表达本、登录、模型密钥等输入框里提交'],
+  ];
+  const html = `<p class="ai-lead">键盘也能把整套流程走完。下面这些快捷键在页面任意位置可用（输入框、下拉框和可编辑区域里不会误触发）。</p>
+    <div class="sc-list">${rows.map(([k, d]) => `<div class="sc-row"><span class="sc-keys">${k.split(' / ').map(x => `<kbd>${esc(x)}</kbd>`).join(' / ')}</span><span class="sc-desc">${esc(d)}</span></div>`).join('')}</div>
+    <div class="hint" style="margin-top:12px;text-align:left">💡 也可以点左下角「我的设置 → 快捷键帮助」或菜单最下面的「⌨️ 快捷键帮助」随时打开本页；按 Esc 或点右上角 × 关闭。</div>`;
+  const box = sheetShell('⌨️ 快捷键帮助', '键盘更快', html);
+  if (!box) return;
+}
+function shortcutTypingTarget(e) {
+  const t = e.target;
+  return !!(t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]'));
+}
+function shortcutOverlayOpen() {
+  return !!document.querySelector('.overlay.show') || !!document.getElementById('onboardOverlay')?.classList.contains('show');
+}
+document.addEventListener('keydown', (e) => {
+  if (e.isComposing) return;
+  const mod = e.ctrlKey || e.metaKey;
+  const key = String(e.key || '').toLowerCase();
+  /* Ctrl/⌘ + K：聚焦搜索 */
+  if (mod && !e.altKey && key === 'k') {
+    if (document.getElementById('loginOverlay')?.classList.contains('show')) return;
+    if (document.getElementById('onboardOverlay')?.classList.contains('show')) return;
+    if (document.getElementById('overlay')?.classList.contains('show')) return;
+    e.preventDefault();
+    try { if (document.getElementById('sheetOverlay')?.classList.contains('show')) closeReportSheet(); } catch (err) {}
+    try { if (document.getElementById('setOverlay')?.classList.contains('show')) closeSettings(); } catch (err) {}
+    try { if (document.getElementById('bankOverlay')?.classList.contains('show')) closeBank(); } catch (err) {}
+    try { if (document.getElementById('menuOverlay')?.classList.contains('show')) closeMenu(); } catch (err) {}
+    try { if (document.getElementById('aiOverlay')?.classList.contains('show') && typeof closeAI === 'function') closeAI(); } catch (err) {}
+    if (!['part1', 'part2', 'part3'].includes(state.view)) { state.view = 'part1'; render(); }
+    const inp = document.getElementById('searchInput');
+    if (inp) { try { inp.scrollIntoView({ block: 'center' }); inp.focus(); inp.select(); } catch (err) {} }
+    return;
+  }
+  if (e.altKey && !mod) {
+    if (key !== 'arrowleft' && key !== 'arrowright') return;
+    if (shortcutTypingTarget(e) || shortcutOverlayOpen()) return;
+    if (!['part1', 'part2', 'part3'].includes(state.view)) return;
+    const d = currentData();
+    if (d.list.length < 2) return;
+    e.preventDefault();
+    const dir = key === 'arrowright' ? 1 : -1;
+    d.st.topic = (d.st.topic + dir + d.list.length) % d.list.length;
+    if (state.view !== 'part2') d.st.qi = 0;
+    state.editing = false;
+    render();
+    savePos();
+    toast((dir > 0 ? '下一题：' : '上一题：') + d.list[d.st.topic].name);
+    return;
+  }
+  if (mod) return;
+  if (shortcutTypingTarget(e)) return;
+  if (e.key === '?') {
+    if (shortcutOverlayOpen()) return;
+    e.preventDefault();
+    openShortcutHelp();
+    return;
+  }
+  if (key === 'f') {
+    if (shortcutOverlayOpen()) return;
+    if (!['part1', 'part2', 'part3'].includes(state.view)) return;
+    const fb = document.getElementById('favBtn');
+    if (!fb) return;
+    const d = currentData();
+    const t = d.list[d.st.topic];
+    const qi = state.view === 'part2' ? 0 : Math.min(d.st.qi, Math.max(0, (t.qs || []).length - 1));
+    const fkey = answerKey(t.id, qi);
+    e.preventDefault();
+    fb.click();
+    toast(FAV.has(fkey) ? '已收藏当前题（F）' : '已取消收藏当前题（F）');
   }
 });
 
