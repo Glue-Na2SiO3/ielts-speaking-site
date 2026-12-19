@@ -2647,7 +2647,7 @@ function renderFocusDoneModal(p, m) {
   m.innerHTML = `
     <div class="modal-head">
       <span class="modal-title">🎯 专项连练完成</span>
-      <button class="modal-close" id="mClose">×</button>
+      <button class="modal-close" id="mClose" type="button" aria-label="关闭">×</button>
     </div>
     <div class="modal-body">
       <div class="focus-done">
@@ -2833,7 +2833,7 @@ function renderExamDoneModal(p, m) {
   m.innerHTML = `
     <div class="modal-head">
       <span class="modal-title">🎓 全真模考完成</span>
-      <button class="modal-close" id="mClose">×</button>
+      <button class="modal-close" id="mClose" type="button" aria-label="关闭">×</button>
     </div>
     <div class="modal-body">
       <div class="focus-done exam-done">
@@ -3604,7 +3604,7 @@ function renderPracticeModal() {
     m.innerHTML = `
       <div class="modal-head">
         <span class="modal-title">练习 · ${esc(practiceKindName(p))}${focusBadge(p)}</span>
-        <button class="modal-close" id="mClose">×</button>
+        <button class="modal-close" id="mClose" type="button" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
         <p class="practice-q">${esc(p.q.zh)}</p>
@@ -3640,7 +3640,7 @@ function renderPracticeModal() {
     m.innerHTML = `
       <div class="modal-head">
         <span class="modal-title">${p.phase === 'prep' ? '准备时间' : '作答中'}${focusBadge(p)}</span>
-        <button class="modal-close" id="mClose">×</button>
+        <button class="modal-close" id="mClose" type="button" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
         <p class="practice-q">${esc(p.q.zh)}</p>
@@ -3673,7 +3673,7 @@ function renderPracticeModal() {
     m.innerHTML = `
       <div class="modal-head">
         <span class="modal-title">复盘 · 先把你说的写下来${focusBadge(p)}</span>
-        <button class="modal-close" id="mClose">×</button>
+        <button class="modal-close" id="mClose" type="button" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
         <p class="practice-q">${esc(p.q.zh)}</p>
@@ -3917,7 +3917,7 @@ function renderPracticeModal() {
           </span>
           <span class="mode-badge${quick ? ' quick' : ''}" id="modeBadge">${quick ? '⚡ 轻练习快速点评' : '📋 完整评估报告'}</span>
         </span>
-        <button class="modal-close" id="mClose">×</button>
+        <button class="modal-close" id="mClose" type="button" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
         ${isExam ? `<div class="focus-bar exam-bar"><b>🎓 全真模考 · 第 ${p.examIdx + 1} / ${p.examTotal} 题 · ${PART_META['part' + examPartNow].icon} ${esc(navName('part' + examPartNow))}</b><span>${isExamLast ? '最后一题了，答完看模考小结' : (p.examIdx === 2 ? 'Part 1 结束，下一关是话题卡独白（准备 1 分钟）' : (p.examIdx === 3 ? '话题卡结束，下一关是深度讨论 ×2' : '按考试顺序继续，别停太久'))}</span></div>` : ''}
@@ -4130,7 +4130,7 @@ function renderPracticeModal() {
         <span class="modal-title">历史复盘 · ${esc(practiceKindName(p))}
           <span style="font-size:10px;color:var(--ink-3);letter-spacing:.04em;margin-left:8px">${esc(when)}</span>
         </span>
-        <button class="modal-close" id="mClose">×</button>
+        <button class="modal-close" id="mClose" type="button" aria-label="关闭">×</button>
       </div>
       <div class="modal-body">
         <div class="report-score">
@@ -4929,7 +4929,7 @@ function renderAI() {
   box.innerHTML = `
     <div class="modal-head">
       <span class="modal-title">模型与密钥<span class="ai-badge-cur">${c.ready ? '已接入 ' + c.provider_label : '未接入'}</span></span>
-      <button class="modal-close" id="aiClose">×</button>
+      <button class="modal-close" id="aiClose" type="button" aria-label="关闭">×</button>
     </div>
     <div class="ai-body">
       <p class="ai-lead">这里的模型和 Key 只属于<b>${esc(ME ? ME.name : '当前用户')}</b>，换个人就是另一份，互不影响。保存后立刻生效，不用改文件、不用重启。密钥只存在本机数据库，页面只显示掩码。</p>
@@ -5230,7 +5230,7 @@ function renderSettings() {
   box.innerHTML = `
     <div class="modal-head">
       <span class="modal-title">我的设置<span class="ai-badge-cur">${examBadgeText()}</span></span>
-      <button class="modal-close" id="setClose">×</button>
+      <button class="modal-close" id="setClose" type="button" aria-label="关闭">×</button>
     </div>
     <div class="ai-body">
       <p class="ai-lead">这些只影响你自己的显示：称呼、考试倒计时、目标分数、每天想练几题。数据都在本机。</p>
@@ -5622,7 +5622,7 @@ function openMenu() {
   card.innerHTML = `
     <div class="modal-head">
       <span class="modal-title">菜单<span class="ai-badge-cur">${esc(ME ? ME.name : '未登录')}</span></span>
-      <button class="modal-close" id="menuClose">×</button>
+      <button class="modal-close" id="menuClose" type="button" aria-label="关闭">×</button>
     </div>
     <div class="menu-list">
       <button class="menu-item" data-act="progress" type="button">学习报告<span>四维能力 · 成绩走势 · 待提高</span></button>
@@ -6432,7 +6432,7 @@ function renderBank() {
   box.innerHTML = `
     <div class="modal-head">
       <span class="modal-title">我的题库<span class="ai-badge-cur">${mine} 个自建主题</span></span>
-      <button class="modal-close" id="bkClose">×</button>
+      <button class="modal-close" id="bkClose" type="button" aria-label="关闭">×</button>
     </div>
     <div class="ai-body">
       <p class="ai-lead">每个主题按 <code>part</code> 归到三个练习分类之一：<b>1 = ${partLabel(1)}（Part 1）</b>、<b>2 = ${partLabel(2)}（Part 2）</b>、<b>3 = ${partLabel(3)}（Part 3）</b>。导入后会自动跳到对应分类并选中新题，归在「📦 更多类别 · 我的题库」分组里，和内置题一样能练、能复盘、能导出。</p>
@@ -6674,6 +6674,69 @@ document.addEventListener('keydown', (e) => {
   if (document.getElementById('bankOverlay')?.classList.contains('show')) closeBank();
   if (document.getElementById('menuOverlay')?.classList.contains('show')) closeMenu();
 });
+
+/* ---------------- 无障碍焦点管理（v3.15）：弹层打开时焦点移入、关闭后还原、Tab 在弹层内循环 ---------------- */
+(function setupA11yFocus() {
+  if (typeof MutationObserver === 'undefined') return;
+  const ids = ['overlay', 'aiOverlay', 'setOverlay', 'bankOverlay', 'sheetOverlay', 'menuOverlay', 'loginOverlay', 'onboardOverlay'];
+  const PRIORITY = ['onboardOverlay', 'loginOverlay', 'menuOverlay', 'sheetOverlay', 'aiOverlay', 'setOverlay', 'bankOverlay', 'overlay'];
+  const state = { open: null, prev: null, timer: 0 };
+  const isOpen = el => !!(el && el.classList.contains('show'));
+  const pickTop = () => {
+    for (const id of PRIORITY) {
+      const el = document.getElementById(id);
+      if (isOpen(el)) return el;
+    }
+    return null;
+  };
+  const focusableSel = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const focusables = (ov) => Array.from(ov.querySelectorAll(focusableSel)).filter(el => el.offsetParent !== null || el === document.activeElement);
+  const focusFirst = (ov) => {
+    if (!ov || ov.contains(document.activeElement)) return;
+    const target = ov.querySelector('.modal-close, [data-autofocus], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])');
+    if (target) { try { target.focus({ preventScroll: true }); } catch (e) {} }
+  };
+  const apply = () => {
+    const top = pickTop();
+    if (top && top !== state.open) {
+      if (!state.open && !top.contains(document.activeElement)) state.prev = document.activeElement;
+      state.open = top;
+      clearTimeout(state.timer);
+      state.timer = setTimeout(() => { if (state.open === top) focusFirst(top); }, 25);
+    } else if (!top && state.open) {
+      state.open = null;
+      clearTimeout(state.timer);
+      const prev = state.prev;
+      state.prev = null;
+      if (prev && prev.isConnected && typeof prev.focus === 'function') { try { prev.focus({ preventScroll: true }); } catch (e) {} }
+    } else if (top && top === state.open && !top.contains(document.activeElement)) {
+      clearTimeout(state.timer);
+      state.timer = setTimeout(() => { if (state.open === top && !top.contains(document.activeElement)) focusFirst(top); }, 25);
+    }
+  };
+  const mo = new MutationObserver(apply);
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) mo.observe(el, { attributes: true, attributeFilter: ['class'] });
+  });
+  /* 焦点逃出最上层弹层时拉回弹层内（不拦 toast 等非焦点元素） */
+  document.addEventListener('focusin', (e) => {
+    if (!state.open) return;
+    if (state.open.contains(e.target)) return;
+    const f = focusables(state.open);
+    if (f.length) { try { f[0].focus({ preventScroll: true }); } catch (err) {} }
+  });
+  /* Tab / Shift+Tab 在弹层内循环 */
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || !state.open) return;
+    const f = focusables(state.open);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || !state.open.contains(active))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (active === last || !state.open.contains(active))) { e.preventDefault(); first.focus(); }
+  });
+})();
 
 /* ---------------- 绑定 ---------------- */
 document.addEventListener('click', (e) => {

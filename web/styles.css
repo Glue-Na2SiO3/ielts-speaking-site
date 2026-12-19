@@ -1677,3 +1677,16 @@ details > summary{transition:color .15s ease;}
 
 /* ---------- v3.12 学习报告导出 PDF ---------- */
 .rp-pdf-row{display:flex;justify-content:flex-end;margin:8px 0 2px;}
+
+/* ---------- v3.15 无障碍与触控目标 ---------- */
+.modal-close{min-width:32px;min-height:32px;}
+@media (max-width:560px){
+  .btn,.ai-btn,.tab,.mark-chip,.rate-btn{min-height:36px;}
+  .modal-close{min-width:38px;min-height:38px;font-size:20px;}
+  .menu-item{min-height:46px;}
+  .nav-item{min-height:44px;}
+}
+@media (prefers-contrast:more){
+  :root{--ink-3:#5f584f;}
+  button:focus-visible,a:focus-visible,[role="button"]:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--accent) !important;outline-offset:2px;}
+}
