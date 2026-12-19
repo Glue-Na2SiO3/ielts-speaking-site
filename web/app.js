@@ -4217,10 +4217,34 @@ function renderPracticeModal() {
           <div id="histAudioBox" class="hint-line" style="text-align:left">正在加载录音…</div>
         </div>` : ''}
         <div class="rec-row">
+          <button class="btn ghost" id="histCopyBtn" type="button" title="复制这次历史复盘的 Markdown 内容">复制复盘</button>
+          <button class="btn ghost" id="histMdBtn" type="button" title="把这次历史复盘导出为 Markdown">导出复盘 .md</button>
+          <button class="btn ghost" id="histPdfBtn" type="button" title="打开打印友好页面，可在打印对话框里另存为 PDF">导出报告 PDF</button>
           <button class="btn primary" id="histBackBtn">返回${p.report ? '本次复盘' : (p.fromPanel ? '题目' : '练习')}</button>
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
+    /* v3.32：历史复盘详情（含离线本机记录）也能复制 / 导出 Markdown / 导出 PDF */
+    const histCopyBtn = $('#histCopyBtn');
+    if (histCopyBtn) histCopyBtn.onclick = () => {
+      const md = buildReportMarkdown(historyReportPayload(p));
+      navigator.clipboard.writeText(md).then(() => toast('历史复盘已复制')).catch(() => toast('复制失败'));
+    };
+    const histMdBtn = $('#histMdBtn');
+    if (histMdBtn) histMdBtn.onclick = () => {
+      const hp = historyReportPayload(p);
+      const blob = new Blob([buildReportMarkdown(hp)], { type: 'text/markdown;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      const stamp = localDateKey();
+      const name = `历史复盘-${(p.topic && p.topic.name) || '口语'}-${stamp}.md`;
+      a.download = name.replace(/[\\/:*?"<>|]/g, '_');
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+      toast('历史复盘已导出为 Markdown（.md）');
+    };
+    const histPdfBtn = $('#histPdfBtn');
+    if (histPdfBtn) histPdfBtn.onclick = () => openReportPrint(historyReportPayload(p));
     const hReadRw = $('#histReadRewriteBtn');
     if (hReadRw) hReadRw.onclick = () => { if (hr.rewrite) speak(hr.rewrite, hReadRw); };
     const hReadSm = $('#histReadSampleBtn');
@@ -4241,6 +4265,20 @@ function renderPracticeModal() {
     if (hr.recording_id) loadHistoryAudio(p, hr.recording_id);
     return;
   }
+}
+
+/* v3.32：把历史复盘（p.history）组装成 buildReportMarkdown / openReportPrint 能直接用的临时复盘对象 */
+function historyReportPayload(p) {
+  const d = (p && p.history) || {};
+  const hr = Object.assign({}, d.report || {});
+  if (hr.total == null) hr.total = d.total;
+  if (hr.id == null && d.id != null) hr.id = d.id;
+  return Object.assign({}, p, {
+    report: hr,
+    finalText: d.transcript || p.finalText || '',
+    followups: Array.isArray(hr.followups) ? hr.followups : [],
+    quickView: false,
+  });
 }
 
 /* 历史复盘详情里补上逐句诊断 / 高分替换 / 逻辑优化 / 发音预估 / 考官追问（旧报告没有这些字段时自动跳过，v3.14） */

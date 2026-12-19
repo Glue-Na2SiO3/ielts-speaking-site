@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.31.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.32.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
