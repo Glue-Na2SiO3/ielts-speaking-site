@@ -48,20 +48,21 @@ function paintPhrasesDot() {
 function saveFavLocal() {
   try { localStorage.setItem(scopedKey('manshuo.fav.v1'), JSON.stringify(Array.from(FAV))); } catch (e) {}
 }
-async function toggleFavorite(qid) {
+async function toggleFavorite(qid, quiet) {
   const on = !FAV.has(qid);
   if (API.on) {
     try {
       await apiSend(on ? 'PUT' : 'DELETE', '/api/favorites/' + encodeURIComponent(qid));
     } catch (e) {
       toast('收藏操作失败：' + e.message);
-      return;
+      return undefined;
     }
   }
   if (on) FAV.add(qid); else FAV.delete(qid);
   saveFavLocal();
-  toast(on ? '已收藏为重点题，可在「已收藏」筛选里找到' : '已取消收藏');
+  if (!quiet) toast(on ? '已收藏为重点题，可在「已收藏」筛选里找到' : '已取消收藏');
   render();
+  return on;
 }
 
 function loadStore() {
@@ -6855,6 +6856,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (document.getElementById('sheetOverlay')?.classList.contains('show')) { closeReportSheet(); return; }
+  if (document.getElementById('aiOverlay')?.classList.contains('show')) { try { closeAI(); } catch (err) {} return; }
   if (document.getElementById('setOverlay')?.classList.contains('show')) closeSettings();
   if (document.getElementById('bankOverlay')?.classList.contains('show')) closeBank();
   if (document.getElementById('menuOverlay')?.classList.contains('show')) closeMenu();
@@ -7022,9 +7024,10 @@ document.addEventListener('keydown', (e) => {
   const key = String(e.key || '').toLowerCase();
   /* Ctrl/⌘ + K：聚焦搜索 */
   if (mod && !e.altKey && key === 'k') {
-    if (document.getElementById('loginOverlay')?.classList.contains('show')) return;
-    if (document.getElementById('onboardOverlay')?.classList.contains('show')) return;
-    if (document.getElementById('overlay')?.classList.contains('show')) return;
+    /* v3.30：登录 / 新手引导 / 练习浮层打开时也不让浏览器抢走 Ctrl+K（避免焦点跳到地址栏），但不穿透浮层 */
+    if (document.getElementById('loginOverlay')?.classList.contains('show') ||
+        document.getElementById('onboardOverlay')?.classList.contains('show') ||
+        document.getElementById('overlay')?.classList.contains('show')) { e.preventDefault(); return; }
     e.preventDefault();
     try { if (document.getElementById('sheetOverlay')?.classList.contains('show')) closeReportSheet(); } catch (err) {}
     try { if (document.getElementById('setOverlay')?.classList.contains('show')) closeSettings(); } catch (err) {}
@@ -7070,8 +7073,11 @@ document.addEventListener('keydown', (e) => {
     const qi = state.view === 'part2' ? 0 : Math.min(d.st.qi, Math.max(0, (t.qs || []).length - 1));
     const fkey = answerKey(t.id, qi);
     e.preventDefault();
-    fb.click();
-    toast(FAV.has(fkey) ? '已收藏当前题（F）' : '已取消收藏当前题（F）');
+    /* v3.30：等收藏请求真正完成后再提示，避免异步切换未完成时 toast 永远显示「已取消收藏」 */
+    toggleFavorite(fkey, true).then(added => {
+      if (added === true) toast('已收藏当前题（F）');
+      else if (added === false) toast('已取消收藏当前题（F）');
+    }).catch(() => {});
   }
 });
 
