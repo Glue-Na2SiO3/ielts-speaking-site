@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="1.7.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="1.8.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -257,8 +257,11 @@ def topics(part: int | None = Query(default=None, ge=1, le=3),
 
 # ---------------- 用户设置 ----------------
 NAV_NAME_KEYS = ("notes", "part1", "part2", "part3", "exp")
-PROFILE_KEYS = ("exam_date", "target_band", "daily_goal", "theme", "nav_names")
+PROFILE_KEYS = ("exam_date", "target_band", "daily_goal", "theme", "nav_names", "voice")
 THEMES = ("warm", "forest", "ocean", "dusk")
+# 朗读音色：用浏览器自带语音合成（不花 token）；这里只记偏好，自动 / 美式 / 英式 / 澳式 / 加拿大 / 印度
+VOICE_LANGS = ("auto", "en-US", "en-GB", "en-AU", "en-CA", "en-IN")
+VOICE_DEFAULT = {"lang": "en-US", "rate": 0.92, "name": ""}
 
 
 class ProfileIn(BaseModel):
@@ -268,6 +271,7 @@ class ProfileIn(BaseModel):
     daily_goal: int | None = Field(default=None, ge=0, le=50)
     theme: str | None = Field(default=None, max_length=16)
     nav_names: dict[str, str] | None = None
+    voice: dict | None = None
 
 
 @app.get("/api/profile", dependencies=[Depends(auth)])
@@ -300,6 +304,20 @@ def _profile_patch(body: ProfileIn) -> dict:
                 if val:
                     clean[key] = val
         patch["nav_names"] = clean
+    if "voice" in patch:
+        raw_voice = patch["voice"] if isinstance(patch["voice"], dict) else {}
+        lang = str(raw_voice.get("lang") or VOICE_DEFAULT["lang"]).strip()
+        if lang not in VOICE_LANGS:
+            raise HTTPException(status_code=400, detail="朗读音色只能是 " + " / ".join(VOICE_LANGS))
+        try:
+            rate = float(raw_voice.get("rate", VOICE_DEFAULT["rate"]))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="朗读语速要是数字") from None
+        if rate != rate:  # NaN
+            rate = VOICE_DEFAULT["rate"]
+        rate = round(min(1.3, max(0.6, rate)), 2)
+        name = str(raw_voice.get("name") or "").strip()[:80]
+        patch["voice"] = {"lang": lang, "rate": rate, "name": name}
     return patch
 
 

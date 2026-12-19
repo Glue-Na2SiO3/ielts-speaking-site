@@ -992,7 +992,11 @@ function renderStats() {
     <div class="today-strip">
       <div class="today-main">
         <div class="today-title">
-          <span>今日目标</span>
+          <span class="today-goal-label">每日任务
+            <select id="goalQuick" class="goal-quick" title="选每天想练几题，选完立刻生效" aria-label="每日任务题数">
+              ${(GOAL_OPTIONS.includes(ts.goal) ? GOAL_OPTIONS : GOAL_OPTIONS.concat([ts.goal]).sort((a, b) => a - b)).map(g => `<option value="${g}" ${ts.goal === g ? 'selected' : ''}>${g} 题</option>`).join('')}
+            </select>
+          </span>
           <span>${goalReached ? '已达成 ✓' : (ts.goal ? `还差 ${Math.max(0, ts.goal - ts.practiced)} 题` : '未设每日目标')}</span>
         </div>
         <div class="today-progress"><i style="width:${todayPct}%"></i></div>
@@ -1011,7 +1015,7 @@ function renderStats() {
         <div class="week-title">最近 7 天<br/>练习趋势</div>
         <div class="week-bars">
           ${ts.week.map(d => {
-            const h = d.count > 0 ? Math.max(12, Math.min(100, Math.round(d.count / Math.max(1, ts.goal || 3) * 100))) : 0;
+            const h = d.count > 0 ? Math.max(12, Math.min(100, Math.round(d.count / Math.max(1, ts.goal || 5) * 100))) : 0;
             return `<div class="week-col${d.is_today ? ' today' : ''}" title="${esc(d.date)} · 已练 ${Number(d.count) || 0} 题 · 复盘 ${Number(d.reviews) || 0} 次">
               <em>${Number(d.count) || 0}</em>
               <div class="week-bar"><i style="height:${h}%"></i></div>
@@ -1034,6 +1038,29 @@ function renderStats() {
   });
   const todayBtn = box.querySelector('#todayOneBtn');
   if (todayBtn) todayBtn.onclick = () => runDailyPractice();
+  const goalSel = box.querySelector('#goalQuick');
+  if (goalSel) goalSel.onchange = () => setDailyGoal(Number(goalSel.value));
+}
+
+/* 首页今日条直接改每日任务题数：本机先生效，再同步到服务端（离线也能用） */
+async function setDailyGoal(n) {
+  const val = Math.max(1, Math.min(50, Math.round(Number(n) || 5)));
+  PROF.daily_goal = val;
+  try { localStorage.setItem(profileKey(), JSON.stringify(PROF)); } catch (e) {}
+  if (API.on) {
+    try {
+      const d = await apiSend('PUT', '/api/profile', { daily_goal: val });
+      if (d && d.profile) Object.assign(PROF, d.profile);
+      try { localStorage.setItem(profileKey(), JSON.stringify(PROF)); } catch (e) {}
+    } catch (e) {
+      toast('已在本机改为每天 ' + val + ' 题，同步服务端失败：' + e.message);
+      renderStats();
+      return;
+    }
+  }
+  renderStats();
+  const ts = todayStats();
+  toast(`每日任务已设为每天 ${val} 题` + (ts.practiced >= val ? ' · 今天已达成 ✓' : ` · 今天还差 ${Math.max(0, val - ts.practiced)} 题`));
 }
 
 async function refreshStats() {
@@ -1124,15 +1151,142 @@ function renderExpressions() {
   return wrap;
 }
 
-function speak(text, node) {
-  if (!('speechSynthesis' in window)) { toast('当前浏览器不支持朗读'); return; }
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text.replace(/\.\.\./g, ' '));
-  u.lang = 'en-US'; u.rate = .92;
-  node && node.style.setProperty('color', '#7C8A66');
-  u.onend = () => node && node.style.removeProperty('color');
-  window.speechSynthesis.speak(u);
+/* ---------------- 朗读：浏览器自带语音合成（不联网、不花 token） ---------------- */
+/* 口音 → 自动从系统里挑对应语言、尽量挑自然/在线音色；也可以直接指定某个系统音色 */
+const VOICE_ACCS = [
+  { id: 'en-US', name: '美式英语', hint: 'American' },
+  { id: 'en-GB', name: '英式英语', hint: 'British · 雅思经典' },
+  { id: 'en-AU', name: '澳式英语', hint: 'Australian' },
+  { id: 'en-CA', name: '加拿大英语', hint: 'Canadian' },
+  { id: 'en-IN', name: '印度英语', hint: 'Indian' },
+  { id: 'auto', name: '自动挑选', hint: '跟随系统' }
+];
+const VOICE_RATES = [
+  { v: 0.78, name: '慢速 0.78×（听清每个词）' },
+  { v: 0.92, name: '标准 0.92×（推荐）' },
+  { v: 1.05, name: '稍快 1.05×（接近考试语速）' },
+  { v: 1.2, name: '快速 1.2×' }
+];
+const VOICE_TEST_TEXT = 'Hello! This is how your sample answer will sound. Pick the voice you like best.';
+let ttsVoices = [];
+let ttsSpeaking = null;   // 当前正在朗读的 { node, token }
+
+function voicePref() {
+  const v = (PROF && PROF.voice && typeof PROF.voice === 'object') ? PROF.voice : {};
+  const lang = (v.lang === 'auto' || VOICE_ACCS.some(a => a.id === v.lang)) ? v.lang : 'en-US';
+  const r = Number(v.rate);
+  return { lang, rate: (r && isFinite(r)) ? Math.min(1.3, Math.max(0.6, r)) : 0.92, name: String(v.name || '') };
 }
+function refreshVoices() {
+  if (!('speechSynthesis' in window)) { ttsVoices = []; return ttsVoices; }
+  try { ttsVoices = window.speechSynthesis.getVoices() || []; } catch (e) { ttsVoices = []; }
+  return ttsVoices;
+}
+if ('speechSynthesis' in window) {
+  refreshVoices();
+  try {
+    if (typeof window.speechSynthesis.addEventListener === 'function') {
+      window.speechSynthesis.addEventListener('voiceschanged', () => { refreshVoices(); onVoicesChanged(); });
+    }
+  } catch (e) {}
+  /* 有的浏览器要延迟一下才吐出音色列表 */
+  setTimeout(() => { refreshVoices(); onVoicesChanged(); }, 400);
+}
+function englishVoices() {
+  const list = refreshVoices();
+  return (list || []).filter(v => /^en([-_]|$)/i.test(String(v.lang || '')));
+}
+function voiceLabel(v) {
+  const where = v.localService === false ? '在线' : '本机';
+  return `${v.name} · ${String(v.lang || '').replace('_', '-')} · ${where}`;
+}
+function niceVoice(v) { return /natural|online|neural|google|premium|enhanced/i.test(String(v.name || '')); }
+function matchVoice(pref) {
+  const p = pref || voicePref();
+  const vs = englishVoices();
+  if (!vs.length) return null;
+  const norm = s => String(s || '').replace('_', '-').toLowerCase();
+  if (p.name) { const hit = vs.find(v => v.name === p.name); if (hit) return hit; }
+  const nice = vs.filter(niceVoice);
+  if (p.lang === 'auto') return nice[0] || vs.find(v => norm(v.lang) === 'en-us') || vs[0];
+  const want = p.lang.toLowerCase();
+  const same = vs.filter(v => norm(v.lang) === want);
+  const sameBase = vs.filter(v => norm(v.lang).startsWith(want));
+  if (sameBase.length) return same.find(niceVoice) || same[0] || sameBase.find(niceVoice) || sameBase[0];
+  return nice[0] || vs.find(v => norm(v.lang) === 'en-us') || vs[0];
+}
+function stopSpeak(silent) {
+  const was = ttsSpeaking;
+  ttsSpeaking = null;
+  if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+  if (was && was.node) {
+    was.node.classList.remove('speaking');
+    if (was.node.tagName === 'BUTTON' && was.idle != null) was.node.textContent = was.idle;
+  }
+  if (!silent && was) toast('已停止朗读');
+}
+/* 按句子切块排队朗读：长范文（Part 2 一百多词）不会被浏览器吞掉后半段 */
+function speechChunks(text) {
+  const clean = String(text || '').replace(/\.\.\./g, ' ').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const parts = clean.match(/[^.!?]+[.!?]+["”’)]*|[^.!?]+$/g) || [clean];
+  const chunks = [];
+  let buf = '';
+  parts.forEach(s => {
+    s = s.trim();
+    if (!s) return;
+    if (buf && (buf + ' ' + s).length > 200) { chunks.push(buf.trim()); buf = s; }
+    else buf = (buf ? buf + ' ' : '') + s;
+  });
+  if (buf.trim()) chunks.push(buf.trim());
+  return chunks;
+}
+function speak(text, node, opt) {
+  if (!('speechSynthesis' in window)) { toast('当前浏览器不支持朗读，建议用 Edge 或 Chrome 打开'); return; }
+  const chunks = speechChunks(text);
+  if (!chunks.length) { toast('没有可朗读的文字'); return; }
+  /* 同一个按钮 / 句子再点一次 = 停止 */
+  if (ttsSpeaking && ttsSpeaking.node === node && window.speechSynthesis.speaking) { stopSpeak(); return; }
+  stopSpeak(true);
+  const pref = (opt && opt.pref) || voicePref();
+  const picked = matchVoice(pref);
+  const token = (window.__ttsSeq = (window.__ttsSeq || 0) + 1);
+  const stateObj = { node: node || null, token, idle: null };
+  if (node && node.tagName === 'BUTTON') {
+    stateObj.idle = node.dataset.idle || node.textContent;
+    node.dataset.idle = stateObj.idle;
+    node.textContent = '■ 停止';
+  }
+  ttsSpeaking = stateObj;
+  if (node) node.classList.add('speaking');
+  const synth = window.speechSynthesis;
+  const done = () => {
+    if (ttsSpeaking !== stateObj) return;
+    ttsSpeaking = null;
+    if (node) {
+      node.classList.remove('speaking');
+      if (node.tagName === 'BUTTON' && stateObj.idle != null) node.textContent = stateObj.idle;
+    }
+  };
+  chunks.forEach((chunk, i) => {
+    const u = new SpeechSynthesisUtterance(chunk);
+    if (picked) u.voice = picked;
+    u.lang = picked ? picked.lang : (pref.lang === 'auto' ? 'en-US' : pref.lang);
+    u.rate = pref.rate;
+    u.pitch = 1;
+    if (i === chunks.length - 1) u.onend = done;
+    u.onerror = (ev) => {
+      if (ttsSpeaking !== stateObj) return;
+      const err = ev && ev.error;
+      if (err === 'interrupted' || err === 'canceled') return;
+      done();
+      toast('朗读没成功（' + (err || '未知原因') + '），可以换一个音色再试');
+    };
+    synth.speak(u);
+  });
+  if (synth.paused) { try { synth.resume(); } catch (e) {} }
+}
+function onVoicesChanged() { /* 设置面板打开时由 renderVoicePicker 覆盖，实时刷新系统音色下拉 */ }
 
 /* ---------------- 练习视图（Part 1 / 2 / 3） ---------------- */
 function currentData() {
@@ -1360,7 +1514,8 @@ function renderQPanel(topic, st) {
       <div class="answer-tools">
         <span class="saved-flag" id="savedFlag">${saved ? '✓ ' + savedLabel() : ''}</span>
         <button class="btn ghost fav-btn${FAV.has(key) ? ' on' : ''}" id="favBtn" type="button" title="加入重点题收藏">${FAV.has(key) ? '★ 已收藏' : '☆ 收藏'}</button>
-        <button class="btn ghost" id="playBtn">▶ 听示范</button>
+        ${saved && hasSample ? '<button class="btn ghost" id="playSampleBtn" type="button" title="朗读参考范文">▶ 听范文</button>' : ''}
+        <button class="btn ghost" id="playBtn" type="button" title="${saved ? '朗读我写的答案' : '朗读参考范文'}">${saved ? '▶ 听我的' : '▶ 听示范'}</button>
         <button class="btn" id="practiceBtn">开始练习</button>
         <button class="btn primary" id="editBtn">${state.editing ? '完成编辑' : '编辑答案'}</button>
       </div>
@@ -1451,10 +1606,17 @@ function renderQPanel(topic, st) {
       render();
     };
   }
-  $('#playBtn', box).onclick = () => {
+  const qPlayBtn = $('#playBtn', box);
+  qPlayBtn.onclick = () => {
     const read = stripTags(saved ? html : q.a).trim();
-    if (!read) { toast('这道题暂无参考范文，可以先写自己的答案再点听示范'); return; }
-    speak(read, null);
+    if (!read) { toast(saved ? '还没有可以朗读的答案' : '这道题暂无参考范文，可以先写自己的答案再点听示范'); return; }
+    speak(read, qPlayBtn);
+  };
+  const qSampleBtn = $('#playSampleBtn', box);
+  if (qSampleBtn) qSampleBtn.onclick = () => {
+    const read = stripTags(q.a).trim();
+    if (!read) { toast('这道题暂无参考范文'); return; }
+    speak(read, qSampleBtn);
   };
   $('#practiceBtn', box).onclick = () => openPractice({ topic, q, qi, sample: q.a });
   $('#favBtn', box).onclick = () => toggleFavorite(key);
@@ -1535,7 +1697,8 @@ function renderPart2Panel(topic) {
       <div class="answer-tools">
         <span class="saved-flag" id="savedFlag">${saved ? '✓ ' + savedLabel() : ''}</span>
         <button class="btn ghost fav-btn${FAV.has(answerKey(topic.id, 0)) ? ' on' : ''}" id="favBtn" type="button" title="加入重点题收藏">${FAV.has(answerKey(topic.id, 0)) ? '★ 已收藏' : '☆ 收藏'}</button>
-        <button class="btn ghost" id="playBtn">▶ 听示范</button>
+        ${saved && hasSample ? '<button class="btn ghost" id="playSampleBtn" type="button" title="朗读参考范文">▶ 听范文</button>' : ''}
+        <button class="btn ghost" id="playBtn" type="button" title="${saved ? '朗读我写的答案' : '朗读参考范文'}">${saved ? '▶ 听我的' : '▶ 听示范'}</button>
         <button class="btn" id="practiceBtn">开始练习</button>
         <button class="btn primary" id="editBtn">${state.editing ? '完成编辑' : '编辑答案'}</button>
       </div>
@@ -1577,10 +1740,17 @@ function renderPart2Panel(topic) {
     at.innerHTML = '<div class="empty-sample">这张话题卡还没有参考范文。点击右上角「编辑答案」写下你的提纲或答案，或点「开始练习」直接开口说。</div>';
   }
 
-  $('#playBtn', box).onclick = () => {
+  const p2PlayBtn = $('#playBtn', box);
+  p2PlayBtn.onclick = () => {
     const read = stripTags(saved ? html : topic.a).trim();
-    if (!read) { toast('这张话题卡暂无参考范文，可以先写自己的答案再点听示范'); return; }
-    speak(read, null);
+    if (!read) { toast(saved ? '还没有可以朗读的答案' : '这张话题卡暂无参考范文，可以先写自己的答案再点听示范'); return; }
+    speak(read, p2PlayBtn);
+  };
+  const p2SampleBtn = $('#playSampleBtn', box);
+  if (p2SampleBtn) p2SampleBtn.onclick = () => {
+    const read = stripTags(topic.a).trim();
+    if (!read) { toast('这张话题卡暂无参考范文'); return; }
+    speak(read, p2SampleBtn);
   };
   const pc = $('#clearBtn', box);
   if (pc) {
@@ -1729,6 +1899,7 @@ function closePractice() {
     if (!window.confirm('这段还没生成复盘，关掉就没了。确定关掉？')) return;
   }
   clearInterval(timerId);
+  stopSpeak(true);
   stopRecording(true);
   if (p && p.audioUrl) { try { URL.revokeObjectURL(p.audioUrl); } catch (e) {} }
   releaseHistAudio(p);
@@ -1754,10 +1925,13 @@ function renderPracticeModal() {
         <div class="rec-row">
           <button class="btn primary" id="startBtn">开始计时并录音</button>
           <button class="btn ghost" id="skipBtn">跳过录音，直接复盘</button>
+          ${p.sample && String(p.sample).trim() ? '<button class="btn ghost" id="readyReadBtn" type="button" title="先听一遍参考范文再开口">▶ 听范文</button>' : ''}
         </div>
         <div class="hint-line" style="margin-top:12px">快捷键：空格 / 回车开始 · Esc 关闭（输入框内不触发）</div>
       </div>`;
     $('#mClose').onclick = closePractice;
+    const readyRead = $('#readyReadBtn');
+    if (readyRead) readyRead.onclick = () => speak(p.sample, readyRead);
     $('#startBtn').onclick = () => startPracticeTimer();
     $('#skipBtn').onclick = () => {
       resetAttempt(p);
@@ -1915,12 +2089,12 @@ function renderPracticeModal() {
         </div>
         ${r.rewrite ? `
         <div class="report-block">
-          <h4>改写成可背版本</h4>
+          <h4 class="report-h4">改写成可背版本<button class="btn ghost mini read-btn" id="readRewriteBtn" type="button" title="朗读这段改写">▶ 朗读</button></h4>
           <div class="sample-box">${esc(r.rewrite)}</div>
         </div>` : ''}
         ${p.sample && String(p.sample).trim() ? `
         <div class="report-block">
-          <h4>示范答案</h4>
+          <h4 class="report-h4">示范答案<button class="btn ghost mini read-btn" id="readSampleBtn" type="button" title="朗读示范答案">▶ 朗读范文</button></h4>
           <div class="sample-box">${esc(p.sample)}</div>
         </div>` : ''}
         ${hist.length > 1 ? `
@@ -1942,6 +2116,10 @@ function renderPracticeModal() {
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
+    const readRewriteBtn = $('#readRewriteBtn');
+    if (readRewriteBtn) readRewriteBtn.onclick = () => { if (r.rewrite) speak(r.rewrite, readRewriteBtn); };
+    const readSampleBtn = $('#readSampleBtn');
+    if (readSampleBtn) readSampleBtn.onclick = () => { if (p.sample) speak(p.sample, readSampleBtn); };
     $('#downloadBtn').onclick = () => {
       const text = buildReportText(p);
       const name = `复盘-${(p.topic && p.topic.name) || '口语'}-${localDateKey()}.txt`;
@@ -2011,8 +2189,13 @@ function renderPracticeModal() {
         </div>` : ''}
         ${hr.rewrite ? `
         <div class="report-block">
-          <h4>改写成可背版本</h4>
+          <h4 class="report-h4">改写成可背版本<button class="btn ghost mini read-btn" id="histReadRewriteBtn" type="button" title="朗读这段改写">▶ 朗读</button></h4>
           <div class="sample-box">${esc(hr.rewrite)}</div>
+        </div>` : ''}
+        ${p.sample && String(p.sample).trim() ? `
+        <div class="report-block">
+          <h4 class="report-h4">示范答案<button class="btn ghost mini read-btn" id="histReadSampleBtn" type="button" title="朗读示范答案">▶ 朗读范文</button></h4>
+          <div class="sample-box">${esc(p.sample)}</div>
         </div>` : ''}
         ${d.transcript ? `
         <div class="report-block">
@@ -2029,6 +2212,10 @@ function renderPracticeModal() {
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
+    const hReadRw = $('#histReadRewriteBtn');
+    if (hReadRw) hReadRw.onclick = () => { if (hr.rewrite) speak(hr.rewrite, hReadRw); };
+    const hReadSm = $('#histReadSampleBtn');
+    if (hReadSm) hReadSm.onclick = () => { if (p.sample) speak(p.sample, hReadSm); };
     $('#histBackBtn').onclick = () => {
       releaseHistAudio(p);
       if (p.fromPanel) { closePractice(); return; }
@@ -2113,6 +2300,7 @@ function fmt(sec) {
 function startPracticeTimer() {
   const p = practiceState;
   if (!p) return;
+  stopSpeak(true);
   resetAttempt(p);
   p.stage = 'running';
   p.phase = 'prep';
@@ -2650,7 +2838,9 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------------- 我的设置 / 我的题库 ---------------- */
-const PROF = { exam_date: '', target_band: 6.5, daily_goal: 3, theme: 'warm', nav_names: {} };
+const PROF = { exam_date: '', target_band: 6.5, daily_goal: 5, theme: 'warm', nav_names: {}, voice: { lang: 'en-US', rate: 0.92, name: '' } };
+/* 每日任务可选题数：默认 5 题，其它随时可选（首页今日条和设置面板都从这儿取） */
+const GOAL_OPTIONS = [1, 2, 3, 5, 8, 10, 15, 20];
 const BANK = [];
 
 /* 4 套配色主题：只换颜色，不换布局；存在 profile.theme 里，跟人走 */
@@ -2731,6 +2921,8 @@ function openSettings(focusNav) {
 }
 function closeSettings() {
   document.getElementById('setOverlay').classList.remove('show');
+  stopSpeak(true);        // 试听没播完就关掉设置：别继续念
+  onVoicesChanged = () => {};
   applyTheme();   // 没点保存就关掉：把刚才点主题时的预览色退回去
 }
 
@@ -2741,8 +2933,9 @@ function todayCount() {
 function renderSettings() {
   const box = document.getElementById('setModal');
   const bands = [5, 5.5, 6, 6.5, 7, 7.5, 8];
-  const goals = [1, 2, 3, 5, 8, 10];
+  const goals = GOAL_OPTIONS;
   const customNames = (PROF.nav_names && typeof PROF.nav_names === 'object') ? PROF.nav_names : {};
+  const vp = voicePref();
   box.innerHTML = `
     <div class="modal-head">
       <span class="modal-title">我的设置<span class="ai-badge-cur">${examBadgeText()}</span></span>
@@ -2793,6 +2986,27 @@ function renderSettings() {
       <div class="hint" style="margin-top:6px">点一下就能预览整套配色，点「保存设置」后生效；换电脑恢复备份也会带上。</div>
 
       <div class="ai-sep"></div>
+      <div class="ai-sec-title"><span>朗读音色（免费 · 浏览器自带语音，不花 token）</span><button class="ai-btn ghost" id="voiceTest" type="button" title="用当前选的口音和语速试听一句">▶ 试听</button></div>
+      <div class="hint" style="margin:-2px 0 10px">听示范、朗读范文都走浏览器自带的语音合成：不联网、不消耗任何模型 token。选一个口音就会自动挑系统里最自然的英文声音；也可以直接指定某个系统音色。点「试听」马上听效果，点「保存设置」记住选择。</div>
+      <div class="voice-accs" id="voiceAccs">
+        ${VOICE_ACCS.map(a => `<label class="voice-chip">
+          <input type="radio" name="voiceAcc" value="${a.id}" ${vp.lang === a.id ? 'checked' : ''}>
+          <span><b>${a.name}</b><small>${a.hint}</small></span>
+        </label>`).join('')}
+      </div>
+      <div class="ai-grid2" style="margin-top:10px">
+        <div class="ai-field">
+          <label>语速</label>
+          <select id="setVoiceRate">${(VOICE_RATES.some(r => Math.abs(r.v - vp.rate) < 0.03) ? VOICE_RATES : VOICE_RATES.concat([{ v: vp.rate, name: '当前 ' + vp.rate + '×' }])).map(r => `<option value="${r.v}" ${Math.abs(r.v - vp.rate) < 0.03 ? 'selected' : ''}>${r.name}</option>`).join('')}</select>
+        </div>
+        <div class="ai-field">
+          <label>具体系统音色（可选）</label>
+          <select id="setVoiceName"></select>
+        </div>
+      </div>
+      <div class="hint" id="voiceHint" style="margin-top:6px"></div>
+
+      <div class="ai-sep"></div>
       <div class="ai-sec-title"><span>导航名字（左边 5 个入口）</span><button class="ai-btn ghost" id="navReset" type="button" style="padding:2px 8px;font-size:10.5px">恢复默认</button></div>
       <div class="hint" style="margin:-2px 0 10px">可以给 5 个入口起自己顺口的名字，比如把「口语要点」改成「答题笔记」，最多 12 个字；留空就用默认名。只改显示，题库和记录都不变。</div>
       <div class="navname-grid">
@@ -2832,6 +3046,57 @@ function renderSettings() {
     inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $s('setSave').click(); } });
   });
 
+  /* 朗读音色：口音 chips + 语速 + 具体系统音色；试听用当前选择，保存后才写入 profile */
+  const voicePick = { lang: vp.lang, rate: vp.rate, name: vp.name };
+  const voiceNameSel = $s('setVoiceName');
+  const voiceHint = $s('voiceHint');
+  const renderVoicePicker = () => {
+    const vs = englishVoices();
+    const cur = vs.some(v => v.name === voicePick.name) ? voicePick.name : '';
+    voicePick.name = cur;
+    voiceNameSel.innerHTML = `<option value="">自动挑选最合适的${voicePick.lang === 'auto' ? '' : '（' + voicePick.lang + '）'}</option>` +
+      vs.map(v => `<option value="${esc(v.name)}" ${v.name === cur ? 'selected' : ''}>${esc(voiceLabel(v))}</option>`).join('');
+    const picked = matchVoice(voicePick);
+    voiceHint.innerHTML = !('speechSynthesis' in window)
+      ? '这个浏览器不支持朗读，建议用 Edge 或 Chrome 打开。'
+      : (vs.length
+        ? `系统里检测到 <b>${vs.length}</b> 个英文音色，现在会使用：<b>${esc(picked ? picked.name : '系统默认英文声音')}</b>${picked && picked.localService === false ? '（在线音色，需要联网）' : '（本机音色，离线也能读）'}`
+        : '浏览器还没返回系统音色：点一下「试听」通常就会加载出来；如果一直没有，刷新页面或换 Edge / Chrome。');
+  };
+  renderVoicePicker();
+  onVoicesChanged = () => { if (document.getElementById('setModal') && document.getElementById('setVoiceName')) renderVoicePicker(); };
+  box.querySelectorAll('input[name="voiceAcc"]').forEach(r => {
+    r.addEventListener('change', () => {
+      if (!r.checked) return;
+      voicePick.lang = r.value;
+      if (voicePick.name) {
+        const hit = englishVoices().find(v => v.name === voicePick.name);
+        if (hit && voicePick.lang !== 'auto' && !String(hit.lang || '').replace('_', '-').toLowerCase().startsWith(voicePick.lang.toLowerCase())) voicePick.name = '';
+      }
+      renderVoicePicker();
+    });
+  });
+  voiceNameSel.addEventListener('change', () => {
+    voicePick.name = voiceNameSel.value || '';
+    if (voicePick.name) {
+      const hit = englishVoices().find(v => v.name === voicePick.name);
+      if (hit) {
+        const lang = String(hit.lang || '').replace('_', '-').toLowerCase();
+        const acc = VOICE_ACCS.find(a => a.id.toLowerCase() === lang);
+        if (acc) { voicePick.lang = acc.id; const rd = box.querySelector(`input[name="voiceAcc"][value="${acc.id}"]`); if (rd) rd.checked = true; }
+      }
+    }
+    renderVoicePicker();
+  });
+  $s('setVoiceRate').addEventListener('change', () => { voicePick.rate = Number($s('setVoiceRate').value) || 0.92; });
+  $s('voiceTest').onclick = () => {
+    const acc = box.querySelector('input[name="voiceAcc"]:checked');
+    if (acc) voicePick.lang = acc.value;
+    voicePick.rate = Number($s('setVoiceRate').value) || 0.92;
+    voicePick.name = voiceNameSel.value || '';
+    speak(VOICE_TEST_TEXT, $s('voiceTest'), { pref: Object.assign({}, voicePick) });
+  };
+
   const status = (t, tone) => {
     const n = $s('setStatus');
     n.textContent = t || '';
@@ -2848,12 +3113,18 @@ function renderSettings() {
       if (v && v !== defaultNavTitle(id)) navPatch[id] = v;
     });
     const pickedTheme = box.querySelector('input[name="themePick"]:checked');
+    const pickedAcc = box.querySelector('input[name="voiceAcc"]:checked');
     const patch = {
       exam_date: $s('setExam').value,
       target_band: Number($s('setBand').value),
       daily_goal: Number($s('setGoal').value),
       nav_names: navPatch,
-      theme: pickedTheme ? pickedTheme.value : (PROF.theme || 'warm')
+      theme: pickedTheme ? pickedTheme.value : (PROF.theme || 'warm'),
+      voice: {
+        lang: pickedAcc ? pickedAcc.value : (voicePick.lang || 'en-US'),
+        rate: Number($s('setVoiceRate').value) || 0.92,
+        name: $s('setVoiceName').value || ''
+      }
     };
     status('保存中…', '');
     try {

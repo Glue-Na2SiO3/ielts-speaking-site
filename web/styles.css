@@ -1071,3 +1071,37 @@ button:focus-visible,a:focus-visible,[role="button"]:focus-visible{outline:2px s
   .overlay.show .modal,.overlay.show .login-card{animation:none;}
   *{scroll-behavior:auto !important;}
 }
+
+/* ---------- v1.8.x 每日任务快选 / 朗读音色 / 朗读按钮 ---------- */
+.goal-quick{
+  padding:2px 6px;border:1px solid var(--line);border-radius:8px;background:#fff;
+  font-family:var(--serif);font-size:12px;color:var(--ink);letter-spacing:.02em;cursor:pointer;outline:none;
+  transition:border-color .15s ease,box-shadow .15s ease;
+}
+.goal-quick:hover,.goal-quick:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(124,138,102,.14);}
+.today-goal-label{display:inline-flex;align-items:center;gap:6px;}
+
+.voice-accs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+.voice-chip{
+  position:relative;display:flex;align-items:center;gap:8px;padding:8px 10px;
+  border:1px solid var(--line-soft);border-radius:11px;background:var(--panel-2);cursor:pointer;
+  transition:border-color .15s ease,background .15s ease,box-shadow .15s ease,transform .15s ease;
+}
+.voice-chip:hover{background:#fff;border-color:var(--line);transform:translateY(-1px);}
+.voice-chip input{position:absolute;opacity:0;pointer-events:none;}
+.voice-chip span{display:flex;flex-direction:column;gap:1px;min-width:0;}
+.voice-chip b{font-family:var(--serif);font-size:12.5px;font-weight:600;color:var(--ink);letter-spacing:.02em;}
+.voice-chip small{font-size:9.5px;color:var(--ink-3);letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.voice-chip:has(input:checked){border-color:var(--accent);background:#fff;box-shadow:0 0 0 3px rgba(124,138,102,.16);}
+.voice-chip:has(input:checked)::before{content:'✓';position:absolute;right:8px;top:7px;font-size:10px;color:var(--accent);font-weight:700;}
+.voice-chip:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px;}
+
+.report-h4{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.btn.mini{padding:1px 9px;font-size:10.5px;line-height:1.7;border-radius:999px;}
+.btn.ghost.speaking{border-color:var(--accent);color:var(--accent-ink);background:var(--active-b);}
+.exp-item.speaking{background:var(--active-b);border-color:var(--line);color:var(--accent-ink);}
+
+@media (max-width:680px){
+  .voice-accs{grid-template-columns:1fr 1fr;}
+  .today-goal-label{flex-wrap:wrap;}
+}

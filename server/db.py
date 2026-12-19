@@ -117,9 +117,10 @@ CREATE INDEX IF NOT EXISTS idx_r_u ON reports(user_id);
 PROFILE_DEFAULT = {
     "exam_date": "",
     "target_band": 6.5,
-    "daily_goal": 3,
+    "daily_goal": 5,
     "theme": "warm",
     "nav_names": {},
+    "voice": {"lang": "en-US", "rate": 0.92, "name": ""},
 }
 
 
@@ -236,7 +237,7 @@ def _migrate(con: sqlite3.Connection) -> None:
     con.execute("UPDATE topics SET user_id=? WHERE id LIKE 'c%'", (uid,))
 
 
-PROF_KEYS = ("exam_date", "target_band", "daily_goal", "theme", "nav_names")
+PROF_KEYS = ("exam_date", "target_band", "daily_goal", "theme", "nav_names", "voice")
 
 
 def init_db(force_reseed: bool = False) -> dict:
@@ -268,6 +269,22 @@ def init_db(force_reseed: bool = False) -> dict:
         # 前几版删用户时没清 ai 表，补一刀：清掉没有主人的配置
         con.execute("DELETE FROM ai WHERE user_id NOT IN (SELECT id FROM users)")
         con.commit()
+
+        # v1.8 每日任务默认从 3 题改成 5 题：老用户如果还停在旧默认值 3，升级时一次性换成 5
+        # （只做一次；之后用户自己再选 3 / 5 都会保留）
+        last_goal_fix = con.execute("SELECT value FROM meta WHERE key='goal_default_5'").fetchone()
+        if not last_goal_fix:
+            for row in con.execute("SELECT id, profile FROM users").fetchall():
+                try:
+                    prof = json.loads(row["profile"] or "{}")
+                except Exception:  # noqa: BLE001
+                    prof = {}
+                if prof.get("daily_goal") == 3:
+                    prof["daily_goal"] = 5
+                    con.execute("UPDATE users SET profile=? WHERE id=?",
+                                (json.dumps(prof, ensure_ascii=False), row["id"]))
+            con.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('goal_default_5',?)", (now(),))
+            con.commit()
 
         # 题库增量同步：seed.json 内容变了就重灌内置题（保留同 id 题的答案/复盘/录音），
         # 同时把 seed 里已删掉的题号对应数据当孤儿清理掉；没有变化就跳过。
@@ -837,6 +854,8 @@ def get_profile(uid: int) -> dict:
     finally:
         con.close()
     data = dict(PROFILE_DEFAULT)
+    data["nav_names"] = dict(PROFILE_DEFAULT["nav_names"])
+    data["voice"] = dict(PROFILE_DEFAULT["voice"])
     if row and row["profile"]:
         try:
             data.update(json.loads(row["profile"]))
