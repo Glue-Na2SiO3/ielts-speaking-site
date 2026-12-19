@@ -48,6 +48,7 @@ DEFAULT_SCRIPTS = [
     "tools/test_profile_custom.py",
     "tools/test_progress.py",
     "tools/test_phrases.py",
+    "tools/test_mocks.py",
 ]
 
 

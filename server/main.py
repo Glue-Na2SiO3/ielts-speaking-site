@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="2.2.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.0.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -559,6 +559,86 @@ def del_phrase(pid: int, uid: int = Depends(current_user)):
     return {"ok": True}
 
 
+# ---------------- 全真模考记录 ----------------
+class MockIn(BaseModel):
+    avg: float | None = None
+    done: int = 0
+    total: int = 0
+    part_avg: dict | None = None
+    items: list = Field(default_factory=list)
+
+
+def _clean_mock(body: MockIn) -> dict:
+    total = int(body.total or 0)
+    done = int(body.done or 0)
+    if total < 1 or total > 12:
+        raise HTTPException(status_code=400, detail="模考题数不对")
+    if done < 0 or done > total:
+        raise HTTPException(status_code=400, detail="完成题数不对")
+    if body.avg is None:
+        raise HTTPException(status_code=400, detail="缺少模考平均分")
+    try:
+        avg = float(body.avg)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="模考平均分要是数字") from None
+    if avg != avg or avg < 0 or avg > 9:
+        raise HTTPException(status_code=400, detail="模考平均分要在 0–9 之间")
+    avg = round(avg, 1)
+    items = []
+    for it in (body.items or [])[:12]:
+        if not isinstance(it, dict):
+            continue
+        qid = str(it.get("qid") or "").strip()[:80]
+        try:
+            part = int(it.get("part") or 0)
+        except (TypeError, ValueError):
+            part = 0
+        if part not in (1, 2, 3) or not qid:
+            continue
+        tv = it.get("total")
+        try:
+            tv = round(float(tv), 1) if tv is not None else None
+        except (TypeError, ValueError):
+            tv = None
+        if tv is not None:
+            tv = max(0.0, min(9.0, tv))
+        items.append({"qid": qid, "part": part, "total": tv})
+    raw_pa = body.part_avg if isinstance(body.part_avg, dict) else {}
+    part_avg = {}
+    for k in ("1", "2", "3"):
+        v = raw_pa.get(k)
+        try:
+            part_avg[k] = round(max(0.0, min(9.0, float(v))), 1) if v is not None else None
+        except (TypeError, ValueError):
+            part_avg[k] = None
+    return {"avg": avg, "done": done, "total": total, "items": items, "part_avg": part_avg}
+
+
+@app.get("/api/mocks", dependencies=[Depends(auth)])
+def get_mocks(limit: int = Query(default=50, ge=1, le=200), uid: int = Depends(current_user)):
+    return {"mocks": db.list_mocks(uid, limit)}
+
+
+@app.post("/api/mocks", dependencies=[Depends(auth)])
+def post_mock(body: MockIn, uid: int = Depends(current_user)):
+    return {"ok": True, "mock": db.add_mock(uid, _clean_mock(body))}
+
+
+@app.get("/api/mocks/{mid}", dependencies=[Depends(auth)])
+def get_mock(mid: int, uid: int = Depends(current_user)):
+    m = db.get_mock(uid, mid)
+    if not m:
+        raise HTTPException(status_code=404, detail="模考记录不存在")
+    return {"mock": m}
+
+
+@app.delete("/api/mocks/{mid}", dependencies=[Depends(auth)])
+def del_mock(mid: int, uid: int = Depends(current_user)):
+    if not db.delete_mock(uid, mid):
+        raise HTTPException(status_code=404, detail="模考记录不存在")
+    return {"ok": True}
+
+
 # ---------------- 复盘 ----------------
 class ReviewIn(BaseModel):
     question_id: str
@@ -751,6 +831,7 @@ def backup(uid: int = Depends(current_user)):
         "reports": db.all_reports_full(uid, 2000),
         "favorites": db.favorites(uid),
         "phrases": db.list_phrases(uid),
+        "mocks": db.list_mocks(uid, 100),
     }
 
 
@@ -760,6 +841,7 @@ class RestoreIn(BaseModel):
     reports: list[dict] = Field(default_factory=list)
     favorites: list[str] = Field(default_factory=list)
     phrases: list = Field(default_factory=list)
+    mocks: list = Field(default_factory=list)
 
 
 @app.post("/api/restore", dependencies=[Depends(auth)])
@@ -795,7 +877,9 @@ def restore(body: RestoreIn, uid: int = Depends(current_user)):
         existing_fav.add(qid)
         fav_added += 1
     phr_added = db.import_phrases(uid, body.phrases or [])
-    return {"ok": True, "restored": n, "reports": reps, "favorites": fav_added, "phrases": phr_added, "stats": db.stats(uid)}
+    mock_added = db.import_mocks(uid, body.mocks or [])
+    return {"ok": True, "restored": n, "reports": reps, "favorites": fav_added, "phrases": phr_added,
+            "mocks": mock_added, "stats": db.stats(uid)}
 
 
 # ---------------- 静态站点 ----------------

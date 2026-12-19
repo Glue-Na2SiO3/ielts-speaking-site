@@ -113,6 +113,16 @@ CREATE TABLE IF NOT EXISTS phrases(
   source     TEXT DEFAULT '',
   created_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS mock_exams(
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    INTEGER NOT NULL,
+  avg        REAL,
+  done       INTEGER DEFAULT 0,
+  total      INTEGER DEFAULT 0,
+  payload    TEXT,
+  created_at TEXT
+);
 """
 
 # 索引单独一步：旧库的 reports/recordings 还没有 user_id 列，
@@ -122,6 +132,7 @@ CREATE INDEX IF NOT EXISTS idx_q_topic ON questions(topic_id);
 CREATE INDEX IF NOT EXISTS idx_r_q ON reports(question_id);
 CREATE INDEX IF NOT EXISTS idx_r_u ON reports(user_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ph_user_text ON phrases(user_id, text);
+CREATE INDEX IF NOT EXISTS idx_mock_user ON mock_exams(user_id);
 """
 
 PROFILE_DEFAULT = {
@@ -513,6 +524,7 @@ def delete_user(uid: int) -> bool:
         con.execute("DELETE FROM recordings WHERE user_id=?", (uid,))
         con.execute("DELETE FROM favorites WHERE user_id=?", (uid,))
         con.execute("DELETE FROM phrases WHERE user_id=?", (uid,))
+        con.execute("DELETE FROM mock_exams WHERE user_id=?", (uid,))
         con.execute("DELETE FROM ai WHERE user_id=?", (uid,))
         con.execute("DELETE FROM users WHERE id=?", (uid,))
 
@@ -1014,6 +1026,118 @@ def progress(uid: int, target_band: float | None = None) -> dict:
         "answers_count": answers_count,
         "phrases_count": phrases_count,
     }
+
+
+# ---------------- 全真模考记录 ----------------
+MAX_MOCKS = 100
+
+
+def _mock_row(row: sqlite3.Row) -> dict:
+    try:
+        payload = json.loads(row["payload"] or "{}")
+    except Exception:  # noqa: BLE001
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    items = payload.get("items") if isinstance(payload.get("items"), list) else []
+    part_avg = payload.get("part_avg") if isinstance(payload.get("part_avg"), dict) else {}
+    return {
+        "id": int(row["id"]),
+        "avg": row["avg"],
+        "done": int(row["done"] or 0),
+        "total": int(row["total"] or 0),
+        "part_avg": {str(k): v for k, v in part_avg.items() if str(k) in ("1", "2", "3")},
+        "items": [x for x in items if isinstance(x, dict)][:12],
+        "created_at": row["created_at"] or "",
+    }
+
+
+def add_mock(uid: int, data: dict) -> dict:
+    """保存一次全真模考记录，每个用户只保留最近 MAX_MOCKS 次。"""
+    payload = {"items": data.get("items") or [], "part_avg": data.get("part_avg") or {}}
+    with _lock, session() as con:
+        cur = con.execute(
+            "INSERT INTO mock_exams(user_id, avg, done, total, payload, created_at) VALUES(?,?,?,?,?,?)",
+            (uid, data.get("avg"), int(data.get("done") or 0), int(data.get("total") or 0),
+             json.dumps(payload, ensure_ascii=False), now()),
+        )
+        mid = int(cur.lastrowid)
+        rows = con.execute("SELECT id FROM mock_exams WHERE user_id=? ORDER BY id DESC", (uid,)).fetchall()
+        for r in rows[MAX_MOCKS:]:
+            con.execute("DELETE FROM mock_exams WHERE id=?", (r["id"],))
+        row = con.execute("SELECT * FROM mock_exams WHERE id=?", (mid,)).fetchone()
+        return _mock_row(row)
+
+
+def list_mocks(uid: int, limit: int = 50) -> list[dict]:
+    """最近的全真模考记录，新的在前。"""
+    limit = max(1, min(200, int(limit or 50)))
+    con = connect()
+    try:
+        rows = con.execute(
+            "SELECT * FROM mock_exams WHERE user_id=? ORDER BY id DESC LIMIT ?", (uid, limit)
+        ).fetchall()
+        return [_mock_row(r) for r in rows]
+    finally:
+        con.close()
+
+
+def get_mock(uid: int, mid: int) -> dict | None:
+    con = connect()
+    try:
+        row = con.execute("SELECT * FROM mock_exams WHERE id=? AND user_id=?", (mid, uid)).fetchone()
+        return _mock_row(row) if row else None
+    finally:
+        con.close()
+
+
+def delete_mock(uid: int, mid: int) -> bool:
+    with _lock, session() as con:
+        cur = con.execute("DELETE FROM mock_exams WHERE id=? AND user_id=?", (mid, uid))
+        return cur.rowcount > 0
+
+
+def import_mocks(uid: int, items: list) -> int:
+    """从备份恢复模考记录：按 (created_at, avg, total) 去重，最多保留 MAX_MOCKS 条。"""
+    added = 0
+    with _lock, session() as con:
+        for it in items or []:
+            if not isinstance(it, dict):
+                continue
+            try:
+                avg = round(float(it.get("avg")), 1)
+            except (TypeError, ValueError):
+                continue
+            if avg != avg:
+                continue
+            avg = max(0.0, min(9.0, avg))
+            try:
+                total = int(it.get("total") or 0)
+                done = int(it.get("done") or 0)
+            except (TypeError, ValueError):
+                continue
+            if total < 1 or total > 20 or done < 0 or done > total:
+                continue
+            created = it.get("created_at") if isinstance(it.get("created_at"), str) and it.get("created_at") else now()
+            dup = con.execute(
+                "SELECT id FROM mock_exams WHERE user_id=? AND created_at=? AND avg IS ? AND total=?",
+                (uid, created, avg, total),
+            ).fetchone()
+            if dup:
+                continue
+            payload = {
+                "items": it.get("items") if isinstance(it.get("items"), list) else [],
+                "part_avg": it.get("part_avg") if isinstance(it.get("part_avg"), dict) else {},
+            }
+            con.execute(
+                "INSERT INTO mock_exams(user_id, avg, done, total, payload, created_at) VALUES(?,?,?,?,?,?)",
+                (uid, avg, done, total, json.dumps(payload, ensure_ascii=False), created),
+            )
+            added += 1
+        rows = con.execute("SELECT id FROM mock_exams WHERE user_id=? ORDER BY id DESC", (uid,)).fetchall()
+        for r in rows[MAX_MOCKS:]:
+            con.execute("DELETE FROM mock_exams WHERE id=?", (r["id"],))
+    return added
 
 
 # ---------------- 每个用户自己的 AI 配置 ----------------
