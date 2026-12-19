@@ -10,8 +10,8 @@
 [![SQLite](https://img.shields.io/badge/SQLite-Local-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![Vanilla JS](https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?logo=javascript&logoColor=black)](#-技术架构)
 [![Local First](https://img.shields.io/badge/Local--First-Offline%20Ready-7C8A66)](#-隐私与安全)
-[![Tests](https://img.shields.io/badge/Tests-704%20passed-brightgreen)](#-测试与质量保障)
-[![Version](https://img.shields.io/badge/Version-v3.19.0-B4795C)]()
+[![Tests](https://img.shields.io/badge/Tests-714%20passed-brightgreen)](#-测试与质量保障)
+[![Version](https://img.shields.io/badge/Version-v3.20.0-B4795C)]()
 
 [✨ 功能亮点](#-功能亮点) · [🚀 快速开始](#-快速开始) · [🏗️ 技术架构](#-技术架构) · [📖 接口与数据表](#-接口说明) · [🧪 测试](#-测试与质量保障) · [🗺️ 后续计划](#-优化清单与路线图)
 
@@ -129,7 +129,7 @@
 - **无障碍与键盘导航（v3.15）**：所有弹层容器补上 `role="dialog"` / `aria-modal="true"` / `aria-label`（练习与复盘、模型与密钥、我的设置、我的题库、详情面板、菜单、选择用户），动态关闭按钮统一 `type="button"` + `aria-label="关闭"`，`#toast` 改为 `role="status" aria-live="polite"` 让读屏能听到提示。统一的焦点管理（`MutationObserver`）在任意弹层打开时把焦点移入（优先关闭按钮，设置带 `focusNav` 时仍落在导航输入框），关闭后还原到打开前的元素；焦点逃出最上层弹层会被拉回；`Tab / Shift+Tab` 在弹层内循环；`Esc` 逐层关闭。390px 窄屏下按钮 / 主题 tab / 标记 chip / 变速按钮最小 36px 高、菜单项 46px、关闭按钮 38px，并支持 `prefers-contrast: more` 加粗焦点轮廓。
 - **首屏加载体验与提速（v3.16）**：`index.html` 内置首屏启动骨架屏（3 张统计卡 + 2 块面板的 shimmer 占位与「正在加载题库与页面…」提示，`#work aria-busy="true"`），JS 加载前就有完整布局、不白屏；连接本机服务期间继续显示同一套骨架屏（「正在连接本机服务，马上就好…」）；`data.js` / `extras.js` 加 `rel="preload"` 提前并行拉取；`<noscript>` 提示需开启 JavaScript；启动时原本串行的 `loadAI / loadProfile / loadBank` 三个请求改为 `Promise.all` 并行（减少 2 个来回），并记录 `window.__bootMs` 到 `<html data-boot-ms>` 方便性能观测；390px 窄屏骨架屏 0 横向溢出（第三张统计卡自动隐藏）。
 - **键盘快捷键**：练习浮层内 `空格 / 回车` 开始、切换作答、结束；输入框内不误触发。
-- **口语要点 & 高分表达**：答题结构、扣分点、连接词、救场句、句型收藏，支持浏览器朗读。
+- **口语要点 & 高分表达**：答题结构、扣分点、连接词、救场句、句型收藏，支持浏览器朗读。**高分表达 v3.20 扩到 5 组 44 条**——新增「讨论与收束」分组 12 条 Part 3 句型（`That's a fair point, but…` / `It really depends on the situation.` / `There are two sides to this issue.` / `A good example of this is…` / `On the one hand… on the other hand…` / `What matters most is…` / `From a wider perspective,` / `This is partly because…` / `All things considered,` 等），点句朗读、点 ＋ 收进表达本，面板顶部自动显示 44 条。
 - **录音与回放**：浏览器直接录音；历史复盘里可回听当时的录音（按用户隔离）。
 - **本地语音转写**：faster-whisper 离线转写，免费、不要 Key、录音不出本机；也支持云端 OpenAI 兼容转写。
 - **语速 / 停顿分析**：本地转写顺带给出语速（词/分）、停顿次数、最长停顿。
@@ -351,7 +351,7 @@ speaking-site/
 .\.venv\Scripts\python.exe tools\run_tests.py tools\test_iter5.py
 ```
 
-最近一次运行：**31 个脚本 · 704 项检查 · 全部通过** ✅
+最近一次运行：**31 个脚本 · 714 项检查 · 全部通过** ✅
 
 | 脚本 | 覆盖内容 | 检查数 |
 | --- | --- | ---: |
@@ -385,7 +385,7 @@ speaking-site/
 | `test_iter18.py` | 清空我的练习记录 `DELETE /api/practice-data`：401、清除计数（答案 / 复盘 / 收藏 / 表达本 / 模考）、清空后 state / progress / mocks / phrases / 导出答案均为空、保留 profile 设置 / 自建题库 / AI 配置、用户列表仍在、不影响其他用户、重复清空计数为 0、清空前备份可恢复、清空后注销正常 | 21 |
 | `test_iter19.py` | 历史复盘补存考官追问 `PUT /api/reports/{id}/followups`：清洗（空白规整、截断 300/160/40、engine 归类、跳过空英文、最多 10 条）、覆盖与清空、历史详情持久化且不破坏 total/dims/issues、备份包含、他人复盘 404、不存在 404、401、非数组 422、按用户隔离 | 20 |
 | `test_pack.py` | 打包发布校验：`keep()` 排除整个 `data/`（app.db / models / backups / audio）、`.env`、`.venv`、测试与开发脚本、日志 / 缓存 / zip；保留必需运行文件；临时打 zip 校验 CRC、目录前缀、无隐私数据、必需文件齐全、体积 < 30MB（实测 33 个文件 / 2.6MB） | 53 |
-| `test_extras.py` | 拓展内容校验（Node 沙箱执行 `web/extras.js`）：VOCAB_PACKS 18 话题 × 8 条 = 144、id 唯一、新增 8 话题齐全、词伙 / 中文 / 例句不重复、例句为英文；SONG_DAILY 字段完整且歌名不重复 | 36 |
+| `test_extras.py` | 拓展内容校验（Node 沙箱执行 `extras.js` 与 `data.js`）：VOCAB_PACKS 18 话题 × 8 = 144、id 唯一、新增 8 话题齐全、词伙 / 中文 / 例句不重复；SONG_DAILY 结构完整；EXPRESSIONS 5 组 / 44 条、新分组「讨论与收束」12 条、不重复、与 `server/seed.json` 一致、题库仍 11,469 题且范文无缺失 | 46 |
 
 **浏览器随机操作巡检（`tools/monkey_ui.js`）**：把文件注入站点页面后 `await __monkeyRun(1000)`，每轮随机执行 34 类动作并检查弹层泄漏、横向滚动、异常文本、核心 DOM、view 与偏好不变量；v3.17 扩展后覆盖 v3.2–v3.16 新功能（设置严格度/复盘模式/自动朗读保存、abort 无关的完整复盘流程 + 考官追问 + 轻练习/完整切换 + PDF 导出（桩 window.open）、话题标记、草稿保存与恢复、录音裁剪、精听逐句高亮连播、无障碍焦点 / Tab 循环 / Esc）。本轮在临时 8769 服务跑满 **1050 轮：0 问题**（34 类动作全部命中，0 控制台错误，`a11y 32 / draftFlow 15 / marks 45 / reportFlow 35 / settingsSave 23 / trimFlow 16 / intensiveFlow 38`）。
 此外，关键前端交互已通过浏览器端到端验证：离线同步/旧缓存不复活、粘贴白名单防 XSS、编辑删空即清空、搜索防抖与中文输入法、位置记忆、随机不重复、提示音、快捷键、复盘导出、历史回看与录音回放、统计与 7 天趋势、收藏、模型密钥显示隐藏与校验、口令输入、离线弹窗关闭。
@@ -500,6 +500,7 @@ speaking-site/
 - [x] v3.6 录音草稿本机缓存：IndexedDB 自动保存录音 / 转写 / 语音指标，刷新或关闭后可「恢复草稿 / 丢弃」，7 天过期、按用户隔离、生成复盘或重录后清理，恢复后录音重新保存到服务端
 - [x] v3.7 AI 考官追问：`POST /api/followup`（大模型优先，离线模板回退：Part 1/2/3 模板 + 回答关键词 + 不重复追问）；复盘页追问区块（打字机动画、中文翻译、答题提示、换一个追问、朗读追问、写入 Markdown）；新增 `test_iter14.py`（35 项）
 - [x] v3.8 话题标记：薄弱话题 / 当季新题 / 保留题标记（题目面板一键切换 + 题季下拉），状态下拉新增三类筛选与数量，话题列表显示 ⚠ / 🆕 / 📚 图标；`profile.topic_marks` 服务端校验 / 隔离 / 备份恢复；新增 `test_iter15.py`（20 项）
+- [x] v3.20 高分表达与句型扩容：`EXPRESSIONS` 从 4 组 32 条扩到 5 组 44 条（新增「讨论与收束」12 条 Part 3 让步 / 举例 / 观点 / 收束句型），`seed_core.json` → `data.js` → `server/seed.json` 同步重生成，`data.js?v=3`；`test_extras.py` 扩展校验 EXPRESSIONS 与 seed 一致（46 项）
 - [x] v3.19 话题词伙扩容：`VOCAB_PACKS` 从 10 话题 × 8 扩到 18 话题 × 8（新增 工作 / 家庭 / 朋友 / 音乐 / 运动 / 购物 / 天气 / 阅读 共 64 条，144 条全库英文词伙与中文意思不重复）；菜单与文档数量同步；新增 `test_extras.py`（36 项）纳入默认回归
 - [x] v3.18 打包发布校验：`pack.py` 排除整个 `data/`（模型 / 备份 / 录音 / 数据库）、补充排除开发脚本（`build_bank.mjs / samples.mjs / p2_samples.mjs / seed_core.json / test_pack.py`），临时输出路径 `MANSHUO_PACK_OUT`；实际打出干净发布包 33 文件 / 2.6MB；新增 `test_pack.py`（53 项）
 - [x] v3.17 浏览器随机操作巡检（新版动作）：新增 `tools/monkey_ui.js`（34 类动作、每轮不变量、假语音合成加速朗读），覆盖严格度 / 复盘模式 / 自动朗读、完整复盘 + 考官追问 + 轻练习切换 + PDF 桩、话题标记、草稿保存恢复、录音裁剪、精听高亮连播、无障碍焦点；临时 8769 跑 1050 轮 0 问题（0 控制台错误）
@@ -570,6 +571,7 @@ speaking-site/
 - `v2.1.0` **氛围与深度**：参考主流口语 / 听力学习产品新增四项——🎧「每日一听英文歌」（`web/extras.js` 24 首歌单按日期轮换，含推荐语、听法、3 个可朗读可收藏的表达、本周歌单、换一首与正版搜索链接，不内嵌版权音频）；🎧「逐句精听」（范文拆句、单句朗读、连播全文、盲听遮原文 / 看原文 / 再遮住、收进表达本）；⚡「60 秒快问快答」（Part 1 随机热身题、60 秒倒计时、下一题 / 跳过 / 提前结束、本地最佳纪录与破纪录庆祝）；学习报告新增「最近 12 周练习热力图」与「10 枚成就徽章」（`/api/progress` 增加 `heatmap / achievements / max_streak / answers_count / phrases_count`，离线模式本地同口径计算）；顶栏加「🎧 每日一听」胶囊按钮；`test_progress.py` 扩到 56 项
 - `v2.2.0` **全真模考 + 听歌打卡**：顶栏「🎓 模考」与菜单新增「全真模考」——按考试顺序「热身快问 3 题 → 话题卡独白 1 张 → 深度讨论 2 题」三关连练一套（共 6 题，沿用平时计时与复盘流程，标题/复盘带「🎓 全真模考 x/6」徽章，复盘主按钮变「下一关 →」），练完出「模考小结」（整套平均对照目标、完成题数、最高部分、三部分各自平均并标出最弱项与建议、每题本次得分可点回题目，可查看学习报告或再考一套）；每日一听新增「○ 今天听过了」打卡与本周歌单「已听打卡 x / 7」✓ 标记（本机按用户保存）；窄屏隐藏顶栏模考胶囊、菜单里照常进入；版本 2.2.0
 - `v3.0.0` **深度学习闭环**：① 模考记录——新增 `mock_exams` 表与 `GET/POST/DELETE /api/mocks`，模考小结自动存档（离线存本机），新增「🎓 模考记录」面板（次数 / 最高 / 最近 / 对比上次 / 最近 10 次走势 / 历次列表 / 点一条看详情与逐题得分 / 两步删除），学习报告新增「全真模考记录」区块，随备份恢复迁移并每人保留最近 100 次；② 逐句精听升级「跟读录音对比」——每句可 🎤 跟读（MediaRecorder），录完可 ▶ 我的 / 🎤 重录 / ×，和 ▶ 听 交替对比，仅当前页面不落盘，关掉自动停录音、释放麦克风与 URL，无权限有中文提示；③ 新增「📚 话题词伙」——`web/extras.js` 内置 10 个高频话题 × 8 个地道词伙与原创例句（带中文释义），入口在口语要点标签 / 高分表达 / 菜单，可朗读词伙与例句、一键把「词伙 — 中文」收进表达本；④ 每日一听新增「连续听歌 x 天 🔥」、5 天鼓励与 7 天集满奖励横幅；新增 `test_mocks.py`（33 项）
+- `v3.20.0` **高分表达扩容（4 组 32 条 → 5 组 44 条）**：`tools/seed_core.json` 的 `expressions` 新增「讨论与收束」分组 12 条 Part 3 句型（让步转折 / 视情况而定 / 两面性 / 举例 / 对比 / 观点 / 因果 / 委婉 / 总结），运行 `build_bank.mjs` 与 `export_seed.mjs` 同步 `web/data.js` 与 `server/seed.json`（题库规模 45 类型 / 538 主题 / 11,469 题与范文保持不变）；`web/index.html` 的 `data.js?v=3`（含 preload）；`test_extras.py` 扩展 10 项校验 EXPRESSIONS 5 组 44 条、无重复、分组内容、与 seed.json 完全一致、notes 一致、题库规模与范文完整（46 项）
 - `v3.19.0` **话题词伙扩容（10 → 18 话题 · 80 → 144 条）**：`web/extras.js` 的 `VOCAB_PACKS` 新增 `work / family / friends / music / sport / shopping / weather / reading` 8 个高频话题 × 8 条原创词伙 + 中文释义 + 英文例句；`web/app.js` 菜单文案改为「18 个话题 · 144 个地道表达」；面板标题与简介仍动态统计 `packs.length / total`；`web/index.html` `extras.js?v=3` / `app.js?v=75`（并同步 preload）；新增 `tools/test_extras.py`（Node 沙箱执行 extras.js，校验 18×8 结构、id / 词伙 / 中文 / 例句不重复、新增 8 话题、歌单结构；36 项）
 - `v3.16.0` **首屏性能与加载体验**：`web/index.html` `#work` 内置 `.boot-skel` 首屏骨架屏（3 张 `.boot-card` + 2 块 `.boot-panel` + `.boot-hint`），`rel="preload"` 预加载 `data.js?v=2 / extras.js?v=2`，`<noscript>` 提示；`web/app.js` 新增 `BOOT_SKELETON_HTML`，`boot()` 连接期间显示同款骨架屏，`loadAI / loadProfile / loadBank` 改为 `Promise.all` 并行，启动完成后记录 `window.__bootMs` 与 `data-boot-ms`，`render()` 清除 `aria-busy`；`web/styles.css` 新增启动骨架屏样式与窄屏两列布局（第三卡隐藏）
 - `v3.15.0` **无障碍与键盘导航**：`web/index.html` 为 7 个弹层容器添加 `role="dialog" aria-modal="true" aria-label`，`#toast` 加 `role="status" aria-live="polite"`；`web/app.js` 动态关闭按钮补 `type="button" aria-label="关闭"`，新增 `setupA11yFocus()`（MutationObserver 监听弹层 class、打开焦点移入、关闭焦点还原、`focusin` 约束、`Tab / Shift+Tab` 循环）；`web/styles.css` 调整关闭按钮 32px、窄屏触控目标（按钮 36px / 关闭 38px / 菜单项 46px / 导航项 44px）与 `prefers-contrast: more` 焦点轮廓

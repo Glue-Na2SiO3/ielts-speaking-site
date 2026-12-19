@@ -106,5 +106,45 @@ check("每首歌字段完整（歌名 / 歌手 / 年份 / 推荐语 / 方法 / �
 titles = [s.get("t") for s in songs]
 check("歌名不重复", len(set(titles)) == len(titles))
 
+# ---------------- EXPRESSIONS（web/data.js）与 seed.json 一致性（v3.20） ----------------
+print("== 高分表达 EXPRESSIONS 与 seed.json ==")
+js2 = (
+    "const fs=require('fs'),vm=require('vm');const ctx={};vm.createContext(ctx);"
+    "const src=fs.readFileSync(process.argv[1],'utf8');"
+    "const out=vm.runInContext(src+';({expressions:EXPRESSIONS,notes:NOTES})',ctx);"
+    "console.log(JSON.stringify(out));"
+)
+r2 = subprocess.run([node, "-e", js2, str(ROOT / "web" / "data.js")], capture_output=True, text=True, encoding="utf-8", errors="replace")
+check("data.js 语法正确且可导出 EXPRESSIONS / NOTES", r2.returncode == 0 and r2.stdout.strip().startswith("{"), r2.stderr[:200])
+exp = []
+if r2.returncode == 0 and r2.stdout.strip().startswith("{"):
+    exp = json.loads(r2.stdout).get("expressions") or []
+check("EXPRESSIONS 解析为数组", isinstance(exp, list) and len(exp) > 0, len(exp))
+check("高分表达 5 组 / 44 条（原 4 组 32 条 + 讨论与收束 12 条）",
+      len(exp) == 5 and sum(len(g.get("items") or []) for g in exp) == 44,
+      [(g.get("name"), len(g.get("items") or [])) for g in exp])
+names = [g.get("name") for g in exp]
+check("包含新分组「讨论与收束」", "讨论与收束" in names, names)
+newg = next((g for g in exp if g.get("name") == "讨论与收束"), {})
+items_new = newg.get("items") or []
+check("讨论与收束 12 条且都是非空英文句型",
+      len(items_new) == 12 and all(isinstance(x, str) and len(x) >= 4 and any(c.isalpha() for c in x) for x in items_new),
+      items_new[:3])
+all_exp = [x for g in exp for x in (g.get("items") or [])]
+check("全库高分表达不重复", len(all_exp) == len(set(all_exp)) and len(all_exp) == 44,
+      [x for x in set(all_exp) if all_exp.count(x) > 1][:5])
+seed_path = ROOT / "server" / "seed.json"
+seed = json.loads(seed_path.read_text(encoding="utf-8"))
+check("server/seed.json 的 expressions 与 data.js 完全一致", seed.get("expressions") == exp)
+seed_notes = json.loads(r2.stdout).get("notes") if r2.stdout.strip().startswith("{") else None
+check("server/seed.json 的 notes 与 data.js 一致", seed.get("notes") == seed_notes)
+p1, p2, p3 = seed.get("part1") or [], seed.get("part2") or [], seed.get("part3") or []
+total_q = sum(len(t.get("qs") or []) for t in p1) + len(p2) + sum(len(t.get("qs") or []) for t in p3)
+check("题库规模未变（178 / 192 / 168，共 11,469 题）",
+      len(p1) == 178 and len(p2) == 192 and len(p3) == 168 and total_q == 11469,
+      (len(p1), len(p2), len(p3), total_q))
+q_em = sum(1 for t in p1 + p3 for q in (t.get("qs") or []) if not q.get("a"))
+check("Part 1/3 题目范文仍完整（缺失 0 条）", q_em == 0, q_em)
+
 print(f"\n结果：{ok} 通过 / {fail} 失败")
 sys.exit(1 if fail else 0)
