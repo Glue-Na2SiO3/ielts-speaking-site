@@ -3014,6 +3014,30 @@ function buildReportMarkdown(p) {
   if (p.finalText) lines.push('## 我所说的内容', '', p.finalText, '');
   if (Array.isArray(r.good) && r.good.length) lines.push('## 做得好的地方', '', ...r.good.map(x => `- ${x}`), '');
   if (Array.isArray(r.bad) && r.bad.length) lines.push('## 下一步改这里', '', ...r.bad.map(x => `- ${x}`), '');
+  if (Array.isArray(r.issues) && r.issues.length) {
+    lines.push('## 逐句诊断', '');
+    r.issues.forEach(it => {
+      lines.push(`- 「${it.sentence || ''}」`);
+      (Array.isArray(it.problems) ? it.problems : []).forEach(pb => {
+        lines.push(`  - [${pb.label || pb.type || '问题'}] ${pb.text || ''}${pb.better ? ' → ' + pb.better : ''}${pb.hint ? '（' + pb.hint + '）' : ''}`);
+      });
+    });
+    lines.push('');
+  }
+  if (Array.isArray(r.upgrades) && r.upgrades.length) {
+    lines.push('## 高分替换', '');
+    r.upgrades.forEach(u => lines.push(`- ${u.from || ''} → **${u.to || ''}**${u.note ? '（' + u.note + '）' : ''}`));
+    lines.push('');
+  }
+  if (Array.isArray(r.logic_tips) && r.logic_tips.length) lines.push('## 逻辑优化', '', ...r.logic_tips.map(x => `- ${x}`), '');
+  if (r.pronunciation && typeof r.pronunciation === 'object') {
+    const pn = r.pronunciation;
+    lines.push(`## 发音预估：${Number(pn.score).toFixed(1)} / 9（${pn.label || '参考估算'}）`, '');
+    if (Array.isArray(pn.weak_points)) pn.weak_points.forEach(x => lines.push(`- ${x}`));
+    if (Array.isArray(pn.tips) && pn.tips.length) lines.push('', `> 练习建议：${pn.tips.join(' ')}`);
+    if (pn.disclaimer) lines.push('', `> ${pn.disclaimer}`);
+    lines.push('');
+  }
   if (r.rewrite) lines.push('## 改写成可背版本', '', r.rewrite, '');
   if (p.sample) lines.push('## 示范答案', '', p.sample, '');
   return lines.join('\n') + '\n';
@@ -3237,7 +3261,8 @@ function renderPracticeModal() {
             question_id: answerKey(p.topic.id, p.qi),
             transcript: text,
             band_hint: PROF.target_band ? Number(PROF.target_band).toFixed(1) : '',
-            recording_id: p.recordingId || null
+            recording_id: p.recordingId || null,
+            speech: p.speech || null
           });
         } else {
           p.report = analyze(text, p.sample);
@@ -3314,6 +3339,46 @@ function renderPracticeModal() {
           <h4>下一步改这里</h4>
           <ul>${r.bad.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
         </div>
+        ${(() => {
+          const dIssues = Array.isArray(r.issues) ? r.issues : [];
+          const dUps = Array.isArray(r.upgrades) ? r.upgrades : [];
+          const dTips = Array.isArray(r.logic_tips) ? r.logic_tips : [];
+          const pron = (r.pronunciation && typeof r.pronunciation === 'object') ? r.pronunciation : null;
+          if (!dIssues.length && !dUps.length && !dTips.length && !pron) return '';
+          return `
+        <div class="report-block diag-block">
+          <h4>🔎 逐句诊断<span class="hist-tip">${r.issue_count ? `发现 ${r.issue_count} 处可改进` : '逐句扫过，没发现明显语法 / 搭配 / 中式表达问题'}</span></h4>
+          ${dIssues.length ? dIssues.map(it => `
+            <div class="diag-item">
+              <div class="diag-sent">${esc(it.sentence || '')}</div>
+              <div class="diag-probs">${(Array.isArray(it.problems) ? it.problems : []).map(pb => `
+                <div class="diag-prob t-${esc(pb.type || 'grammar')}">
+                  <div class="diag-line"><span class="diag-tag">${esc(pb.label || pb.type || '问题')}</span><span class="diag-wrong">${esc(pb.text || '')}</span>${pb.better ? `<span class="diag-arrow">→</span><span class="diag-better">${esc(pb.better)}</span>` : ''}</div>
+                  ${pb.hint ? `<div class="diag-hint">${esc(pb.hint)}</div>` : ''}
+                </div>`).join('')}</div>
+            </div>`).join('') : `<div class="diag-ok">✓ 这一段没扫出明显问题，可以把注意力放到下面的替换与逻辑上。</div>`}
+        </div>
+        ${dUps.length ? `
+        <div class="report-block up-block">
+          <h4>💡 高分替换<span class="hist-tip">把普通词换成更地道的 7+ 表达</span></h4>
+          <div class="up-list">${dUps.map(u => `
+            <div class="up-item"><span class="up-from">${esc(u.from || '')}</span><span class="diag-arrow">→</span><span class="up-to">${esc(u.to || '')}</span>${u.note ? `<small>${esc(u.note)}</small>` : ''}</div>`).join('')}
+          </div>
+        </div>` : ''}
+        ${dTips.length ? `
+        <div class="report-block logic-block">
+          <h4>🧭 逻辑优化<span class="hist-tip">按雅思「回答 → 原因 → 例子 → 收束」检查</span></h4>
+          <ul>${dTips.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+        </div>` : ''}
+        ${pron ? `
+        <div class="report-block pron-block">
+          <h4 class="report-h4">🗣️ 发音预估<span class="pron-score">${Number(pron.score).toFixed(1)}</span><span class="hist-tip">${esc(pron.label || '参考估算')}</span></h4>
+          <div class="pron-bar"><i style="width:${Math.min(100, Number(pron.score) / 9 * 100)}%"></i></div>
+          ${Array.isArray(pron.weak_points) && pron.weak_points.length ? `<ul>${pron.weak_points.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+          ${Array.isArray(pron.tips) && pron.tips.length ? `<div class="hint-line">${pron.tips.map(x => esc(x)).join(' ')}</div>` : ''}
+          ${pron.disclaimer ? `<div class="hint-line">${esc(pron.disclaimer)}</div>` : ''}
+        </div>` : ''}`;
+        })()}
         ${r.rewrite ? `
         <div class="report-block">
           <h4 class="report-h4">改写成可背版本<button class="btn ghost mini read-btn" id="readRewriteBtn" type="button" title="朗读这段改写">▶ 朗读</button><button class="btn ghost mini read-btn${phraseHas(r.rewrite) ? ' saved' : ''}" id="saveRewriteBtn" type="button" data-phrase="${esc(r.rewrite)}" title="把这段收进我的表达本">${phraseHas(r.rewrite) ? '★ 已收藏好句' : '＋ 收进表达本'}</button></h4>

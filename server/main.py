@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.2.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.3.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -652,6 +652,7 @@ class ReviewIn(BaseModel):
     transcript: str = Field(default="", max_length=8000)
     band_hint: str = ""
     recording_id: int | None = None
+    speech: dict | None = None
 
 
 @app.post("/api/review", dependencies=[Depends(auth)])
@@ -670,7 +671,8 @@ def review(body: ReviewIn, uid: int = Depends(current_user)):
         if not rec or rec.get("question_id") != body.question_id:
             recording_id = None
     report = scoring.review(row, text, band_hint=(body.band_hint or "").strip()[:20], uid=uid,
-                            strict=db.get_profile(uid).get("scoring_strict") or "standard")
+                            strict=db.get_profile(uid).get("scoring_strict") or "standard",
+                            speech=scoring.clean_speech(body.speech))
     if recording_id is not None:
         report["recording_id"] = recording_id
     report_id = db.save_report(uid, body.question_id, text, report)
