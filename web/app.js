@@ -762,6 +762,26 @@ function hasAnswer(id, i) {
 function getAnswer(id, i) { return store.answers[answerKey(id, i)] || ''; }
 
 /* ---------------- 顶部 ---------------- */
+/* 左下角每天换一句短句，给每天打开一点点新鲜感 */
+const SIDE_QUOTES = [
+  ['A little practice', 'goes a long way.'],
+  ['Speak slowly,', 'and mean every word.'],
+  ['Fluency grows', 'one sentence at a time.'],
+  ['Small steps,', 'every single day.'],
+  ['Your voice', 'deserves to be heard.'],
+  ['Don’t aim for perfect,', 'aim for clear.'],
+  ['Today’s effort,', 'tomorrow’s confidence.'],
+  ['Say it out loud —', 'that’s how it sticks.']
+];
+function paintQuote() {
+  const q = document.getElementById('sideQuote');
+  if (!q) return;
+  const d = new Date();
+  const day = Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(d.getFullYear(), 0, 0)) / 86400000);
+  const pair = SIDE_QUOTES[((day % SIDE_QUOTES.length) + SIDE_QUOTES.length) % SIDE_QUOTES.length];
+  q.innerHTML = `${esc(pair[0])}<br/>${esc(pair[1])}`;
+}
+
 function renderTop() {
   const d = new Date();
   const week = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()];
@@ -852,12 +872,63 @@ function todayStats() {
   };
 }
 
+/* 今日一练：当前分类里随机抽一道还没练过的题，直接进练习浮层；全练过就随机复习 */
+function dailyPool() {
+  const views = ['part1', 'part2', 'part3'];
+  const isCurrent = views.includes(state.view);
+  const sources = isCurrent
+    ? [{ part: Number(state.view.slice(4)), list: currentData().list }]
+    : [{ part: 1, list: PART1 }, { part: 2, list: PART2 }, { part: 3, list: PART3 }];
+  const label = isCurrent ? navName(state.view) : '三类混合';
+  const pool = [];
+  sources.forEach(({ part: srcPart, list }) => {
+    list.forEach(topic => {
+      /* 内置题对象里没有 part 字段，按它所在的列表判断；自建题自带 part */
+      const p = Number(topic.part) || srcPart;
+      if (p === 2) pool.push({ topic, qi: 0, part: p });
+      else (topic.qs || []).forEach((q, qi) => pool.push({ topic, qi, part: p }));
+    });
+  });
+  const undone = pool.filter(x => !hasAnswer(x.topic.id, x.qi)).length;
+  return { pool, undone, label, isCurrent };
+}
+
+function runDailyPractice() {
+  const dp = dailyPool();
+  if (!dp.pool.length) { toast('题库里没有可练的题'); return; }
+  const undone = dp.pool.filter(x => !hasAnswer(x.topic.id, x.qi));
+  const src = undone.length ? undone : dp.pool;
+  const pick = src[Math.floor(Math.random() * src.length)];
+  const part = pick.part === 2 ? 2 : pick.part === 3 ? 3 : 1;
+  const arr = part === 2 ? PART2 : part === 3 ? PART3 : PART1;
+  const idx = arr.indexOf(pick.topic);
+  state.view = part === 2 ? 'part2' : part === 3 ? 'part3' : 'part1';
+  const st = part === 2 ? state.p2 : part === 3 ? state.p3 : state.p1;
+  if (idx >= 0) st.topic = idx;
+  if (part !== 2) st.qi = Math.min(pick.qi, Math.max(0, (pick.topic.qs || []).length - 1));
+  state.editing = false;
+  state.catFilter = 'all';
+  state.search = '';
+  state.status = 'all';
+  render();
+  savePos();
+  if (part === 2) {
+    openPractice({ topic: pick.topic, q: { zh: pick.topic.cue, en: 'You should say: ' + (pick.topic.bullets || []).join(' / '), a: pick.topic.a }, qi: 0, sample: pick.topic.a, p2: true });
+  } else {
+    const q = (pick.topic.qs || [])[st.qi] || (pick.topic.qs || [])[0];
+    if (!q) return;
+    openPractice({ topic: pick.topic, q, qi: st.qi, sample: q.a });
+  }
+  toast(`今日一练：${pick.topic.name}${part === 2 ? '' : ' · 第 ' + (st.qi + 1) + ' 题'}${undone.length ? '' : '（复习）'}`);
+}
+
 function renderStats() {
   const s1 = topicStats(PART1);
   const s2 = p2Stats();
   const s3 = topicStats(PART3);
   const pct = (a, b) => (b ? Math.round(a / b * 100) : 0);
   const ts = todayStats();
+  const dp = dailyPool();
   const todayPct = ts.goal ? Math.min(100, Math.round(ts.practiced / ts.goal * 100)) : 0;
   const goalReached = ts.goal > 0 && ts.practiced >= ts.goal;
 
@@ -926,6 +997,10 @@ function renderStats() {
         </div>
         <div class="today-progress"><i style="width:${todayPct}%"></i></div>
       </div>
+      <button class="today-cta" id="todayOneBtn" type="button" title="从「${esc(dp.label)}」里挑一道${dp.undone ? '还没练过的' : ''}题，直接开始计时练习">
+        <span class="today-cta-ic">▶</span>
+        <span class="today-cta-tx"><b>今日一练</b><small>${dp.undone ? `${esc(dp.label)} · ${dp.undone} 题待练` : `${esc(dp.label)} · 随机复习`}</small></span>
+      </button>
       <div class="today-cell"><div class="k">今天已练</div><div class="v">${ts.practiced}${ts.goal ? ' / ' + ts.goal : ''} 题</div></div>
       <div class="today-cell"><div class="k">今日复盘</div><div class="v">${ts.reviews} 次</div></div>
       <div class="today-cell"><div class="k">连续打卡</div><div class="v">${ts.streak} 天</div></div>
@@ -957,6 +1032,8 @@ function renderStats() {
       savePos();
     };
   });
+  const todayBtn = box.querySelector('#todayOneBtn');
+  if (todayBtn) todayBtn.onclick = () => runDailyPractice();
 }
 
 async function refreshStats() {
@@ -2576,12 +2653,25 @@ document.addEventListener('keydown', (e) => {
 const PROF = { exam_date: '', target_band: 6.5, daily_goal: 3, theme: 'warm', nav_names: {} };
 const BANK = [];
 
+/* 4 套配色主题：只换颜色，不换布局；存在 profile.theme 里，跟人走 */
+const THEME_LIST = [
+  { id: 'warm',   name: '暖阳米', desc: '温和纸感 · 默认', c1: '#F6F2E5', c2: '#6F8660', c3: '#B4795C' },
+  { id: 'forest', name: '青竹林', desc: '清透草木绿',     c1: '#EEF3E6', c2: '#4F7A55', c3: '#A2774D' },
+  { id: 'ocean',  name: '海盐蓝', desc: '安静雾蓝',       c1: '#EDF2F5', c2: '#4E7C94', c3: '#B07762' },
+  { id: 'dusk',   name: '暮霞紫', desc: '柔和暮色',       c1: '#F5EFF2', c2: '#8A6B8E', c3: '#B57A5B' }
+];
+function applyTheme() {
+  const ok = THEME_LIST.some(t => t.id === PROF.theme);
+  document.documentElement.dataset.theme = ok ? PROF.theme : 'warm';
+}
+
 async function loadProfile() {
   if (!API.on) {
     try {
       const local = localStorage.getItem(profileKey());
       if (local) Object.assign(PROF, JSON.parse(local));
     } catch (e) { /* 忽略损坏的缓存 */ }
+    applyTheme();
     return;
   }
   try {
@@ -2589,6 +2679,7 @@ async function loadProfile() {
     Object.assign(PROF, d.profile || {});
     localStorage.setItem(profileKey(), JSON.stringify(PROF));
   } catch (e) { /* 忽略，用默认值 */ }
+  applyTheme();
 }
 
 async function loadBank() {
@@ -2640,6 +2731,7 @@ function openSettings(focusNav) {
 }
 function closeSettings() {
   document.getElementById('setOverlay').classList.remove('show');
+  applyTheme();   // 没点保存就关掉：把刚才点主题时的预览色退回去
 }
 
 function todayCount() {
@@ -2678,8 +2770,9 @@ function renderSettings() {
         </div>
         <div class="ai-field">
           <label>计时提示音</label>
-          <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-2);padding-top:9px;font-weight:normal;letter-spacing:0">
-            <input type="checkbox" id="setSound" ${soundOn ? 'checked' : ''}> 开始作答、最后 5 秒和结束时响铃
+          <label class="sound-toggle">
+            <input type="checkbox" id="setSound" ${soundOn ? 'checked' : ''}>
+            <span>开始作答、最后 5 秒和结束时响铃</span>
           </label>
         </div>
       </div>
@@ -2687,6 +2780,17 @@ function renderSettings() {
       <div class="hint">改名只改显示名字，练习记录跟着人走；换人点左下角名字。</div>
 
       <div class="hint" style="margin-top:4px">今天已经练了 ${todayCount()} 题${PROF.daily_goal ? ' / 目标 ' + PROF.daily_goal + ' 题' : ''}${PROF.daily_goal && todayCount() >= PROF.daily_goal ? ' · 今日目标达成 ✓' : ''}（同一道题多次复盘只算 1 题）。</div>
+
+      <div class="ai-sep"></div>
+      <div class="ai-sec-title"><span>页面主题</span></div>
+      <div class="theme-picks">
+        ${THEME_LIST.map(t => `<label class="theme-pick">
+          <input type="radio" name="themePick" value="${t.id}" ${(PROF.theme || 'warm') === t.id ? 'checked' : ''}>
+          <span class="theme-swatch" style="background:linear-gradient(135deg,${t.c1} 0 48%,${t.c2} 48% 78%,${t.c3} 78%)"></span>
+          <span class="theme-name">${t.name}<small>${t.desc}</small></span>
+        </label>`).join('')}
+      </div>
+      <div class="hint" style="margin-top:6px">点一下就能预览整套配色，点「保存设置」后生效；换电脑恢复备份也会带上。</div>
 
       <div class="ai-sep"></div>
       <div class="ai-sec-title"><span>导航名字（左边 5 个入口）</span><button class="ai-btn ghost" id="navReset" type="button" style="padding:2px 8px;font-size:10.5px">恢复默认</button></div>
@@ -2721,6 +2825,9 @@ function renderSettings() {
     box.querySelectorAll('[data-nav]').forEach(inp => { inp.value = ''; });
     status('已清空自定义名字，点「保存设置」生效', '');
   };
+  box.querySelectorAll('input[name="themePick"]').forEach(r => {
+    r.addEventListener('change', () => { if (r.checked) document.documentElement.dataset.theme = r.value; });
+  });
   box.querySelectorAll('[data-nav]').forEach(inp => {
     inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $s('setSave').click(); } });
   });
@@ -2740,11 +2847,13 @@ function renderSettings() {
       const v = (inp.value || '').replace(/\s+/g, ' ').trim().slice(0, 12);
       if (v && v !== defaultNavTitle(id)) navPatch[id] = v;
     });
+    const pickedTheme = box.querySelector('input[name="themePick"]:checked');
     const patch = {
       exam_date: $s('setExam').value,
       target_band: Number($s('setBand').value),
       daily_goal: Number($s('setGoal').value),
-      nav_names: navPatch
+      nav_names: navPatch,
+      theme: pickedTheme ? pickedTheme.value : (PROF.theme || 'warm')
     };
     status('保存中…', '');
     try {
@@ -2765,6 +2874,7 @@ function renderSettings() {
       localStorage.setItem(profileKey(), JSON.stringify(PROF));
       examDate = PROF.exam_date || '';
       localStorage.setItem(examKey(), examDate);
+      applyTheme();
       render();
       renderSettings();
       status('已保存', 'ok');
@@ -3512,6 +3622,7 @@ document.addEventListener('keydown', (e) => {
 
 /* ---------------- 启动 ---------------- */
 (async function start() {
+  paintQuote();
   render();
   await boot();
   render();
