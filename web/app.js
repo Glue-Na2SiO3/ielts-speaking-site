@@ -2775,12 +2775,13 @@ function renderFocusDoneModal(p, m) {
 /* 把本次复盘整理成适合保存/打印的纯文本 */
 function buildReportText(p) {
   const r = p.report || {};
+  const quick = isQuickReport(p);
   const lines = [
-    `【慢慢说 · 学习复盘】${p.p2 ? `${navName('part2')}（Part 2）` : `${navName('part1')} / ${navName('part3')}（Part 1 / 3）`}`,
+    `【慢慢说 · 学习复盘】${quick ? '（轻练习快速点评）' : '（完整评估）'}${p.p2 ? `${navName('part2')}（Part 2）` : `${navName('part1')} / ${navName('part3')}（Part 1 / 3）`}`,
     `话题：${(p.topic && p.topic.name) || ''}`,
     `题目：${(p.q && p.q.zh) || ''}`,
     `时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`,
-    `总分：${Number(r.total).toFixed(1)} / 9（${r.engine === 'llm' ? '大模型评分' : '本地规则评分'}）`,
+    `总分：${Number(r.total).toFixed(1)} / 9（${r.engine === 'llm' ? '大模型评分' : '本地规则评分'}${quick ? ' · 轻练习快速点评' : ' · 完整评估'}）`,
   ];
   if (Array.isArray(r.dims) && r.dims.length) lines.push(r.dims.map(d => `${d.name}：${Number(d.score).toFixed(1)}`).join('  '));
   lines.push(`词数 ${r.words || 0} · 句数 ${r.sentences || 0} · 填充词 ${r.fillers || 0} 处`, '');
@@ -2788,9 +2789,40 @@ function buildReportText(p) {
   if (p.finalText) lines.push('我所说的内容：', p.finalText, '');
   if (Array.isArray(r.good) && r.good.length) lines.push('做得好的地方：', ...r.good.map(x => '  - ' + x), '');
   if (Array.isArray(r.bad) && r.bad.length) lines.push('下一步改这里：', ...r.bad.map(x => '  - ' + x), '');
-  if (r.rewrite) lines.push('改写成可背版本：', r.rewrite, '');
-  if (p.sample) lines.push('参考范文：', p.sample, '');
-  return lines.join('\n');
+  /* v3.40：完整评估模式把逐句诊断 / 高分替换 / 逻辑优化 / 发音预估 / 考官追问也写进 .txt，与 .md 信息对齐 */
+  if (!quick && Array.isArray(r.issues) && r.issues.length) {
+    lines.push('', '逐句诊断：');
+    r.issues.forEach(it => {
+      lines.push(`  「${it.sentence || ''}」`);
+      (Array.isArray(it.problems) ? it.problems : []).forEach(pb => {
+        lines.push(`    - [${pb.label || pb.type || '问题'}] ${pb.text || ''}${pb.better ? ' → ' + pb.better : ''}${pb.hint ? '（' + pb.hint + '）' : ''}`);
+      });
+    });
+  }
+  if (!quick && Array.isArray(r.upgrades) && r.upgrades.length) {
+    lines.push('', '高分替换：');
+    r.upgrades.forEach(u => lines.push(`  - ${u.from || ''} → ${u.to || ''}${u.note ? '（' + u.note + '）' : ''}`));
+  }
+  if (!quick && Array.isArray(r.logic_tips) && r.logic_tips.length) {
+    lines.push('', '逻辑优化：', ...r.logic_tips.map(x => '  - ' + x));
+  }
+  if (!quick && r.pronunciation && typeof r.pronunciation === 'object') {
+    const pn = r.pronunciation;
+    lines.push('', `发音预估：${Number(pn.score).toFixed(1)} / 9（${pn.label || '参考估算'}）`);
+    if (Array.isArray(pn.weak_points)) pn.weak_points.forEach(x => lines.push('  - ' + x));
+    if (Array.isArray(pn.tips) && pn.tips.length) lines.push('  练习建议：' + pn.tips.join(' '));
+    if (pn.disclaimer) lines.push('  ' + pn.disclaimer);
+  }
+  if (!quick && Array.isArray(p.followups) && p.followups.length) {
+    lines.push('', '考官追问：');
+    p.followups.forEach((f, i) => {
+      lines.push(`  ${i + 1}. ${f.question_en || ''}`, `     ${f.question_zh || ''}${f.tip ? '（' + f.tip + '）' : ''}`);
+    });
+  }
+  if (!quick && r.rewrite) lines.push('', '改写成可背版本：', r.rewrite);
+  if (!quick && p.sample) lines.push('', '参考范文：', p.sample);
+  if (quick) lines.push('', '提示：当前是轻练习快速点评，只导出核心点评；需要逐句诊断 / 高分替换 / 逻辑优化 / 发音预估 / 考官追问时，在复盘页切到完整评估报告再导出。');
+  return lines.join('\n') + '\n';
 }
 
 /* ---------------- 🎓 全真模考：热身快问 ×3 → 话题卡独白 ×1 → 深度讨论 ×2，三关连练一套并给模考小结 ---------------- */
