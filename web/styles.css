@@ -1690,3 +1690,19 @@ details > summary{transition:color .15s ease;}
   :root{--ink-3:#5f584f;}
   button:focus-visible,a:focus-visible,[role="button"]:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--accent) !important;outline-offset:2px;}
 }
+
+/* ---------- v3.16 首屏启动骨架屏 ---------- */
+.boot-skel{display:flex;flex-direction:column;gap:14px;grid-column:1/-1;padding:4px 2px;}
+.boot-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
+.boot-card{padding:14px;border-radius:14px;border:1px solid var(--line-soft);background:var(--panel);display:flex;flex-direction:column;gap:9px;}
+.boot-card .sk-title{height:18px;width:52%;}
+.boot-panel{padding:18px;border-radius:16px;border:1px solid var(--line-soft);background:var(--panel);display:flex;flex-direction:column;gap:10px;}
+.boot-panel .sk-title{height:14px;width:34%;}
+.boot-hint{grid-column:1/-1;text-align:center;color:var(--ink-3);font-size:12.5px;padding:2px 0 10px;animation:pulse 1.4s ease-in-out infinite;}
+@media (max-width:560px){
+  .boot-cards{grid-template-columns:1fr 1fr;gap:8px;}
+  .boot-card:nth-child(3){display:none;}
+  .boot-card{padding:11px;}
+  .boot-panel{padding:14px;}
+}
+@media (prefers-reduced-motion:reduce){.boot-hint{animation:none !important;}}

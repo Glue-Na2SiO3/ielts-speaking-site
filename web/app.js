@@ -127,6 +127,19 @@ async function readError(r) {
   return err;
 }
 
+/* v3.16 首屏启动骨架屏（与 index.html 里的静态首屏一致，连接本机服务期间显示） */
+const BOOT_SKELETON_HTML = `
+  <div class="boot-skel" aria-hidden="true">
+    <div class="boot-cards">
+      <div class="boot-card"><div class="sk sk-line short"></div><div class="sk sk-title"></div><div class="sk sk-line"></div></div>
+      <div class="boot-card"><div class="sk sk-line short"></div><div class="sk sk-title"></div><div class="sk sk-line"></div></div>
+      <div class="boot-card"><div class="sk sk-line short"></div><div class="sk sk-title"></div><div class="sk sk-line"></div></div>
+    </div>
+    <div class="boot-panel"><div class="sk sk-title"></div><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line short"></div></div>
+    <div class="boot-panel"><div class="sk sk-title"></div><div class="sk sk-line"></div><div class="sk sk-line short"></div></div>
+  </div>
+  <div class="boot-hint" id="bootHint">正在连接本机服务，马上就好…</div>`;
+
 /* v3.11 弱网 / 超时保护：普通请求 25 秒、AI 复盘与追问 70 秒、录音上传 120 秒，超时给出中文提示并走降级 */
 const API_TIMEOUT = 25000;
 function apiTimeoutFor(path) {
@@ -190,7 +203,7 @@ function setSync(text, tone) {
 /* 启动时把服务端状态灌进内存；没登录就先让用户选人 */
 async function boot() {
   const w0 = document.getElementById('work');
-  if (w0) w0.innerHTML = '<div class="panel" style="grid-column:1/-1;padding:22px;color:var(--ink-3);font-size:13px">正在连接本机服务…</div>';
+  if (w0) { w0.setAttribute('aria-busy', 'true'); w0.innerHTML = BOOT_SKELETON_HTML; }
   try {
     const health = await apiGet('/api/health');
     API.on = true;
@@ -230,11 +243,11 @@ async function boot() {
       setSync('正在同步本地暂存的答案…', 'ok');
       flushAnswers();
     }
-    await loadAI();   // 每个人的 Key 各存各的，以自己那份为准
+    /* v3.16 首屏提速：AI 配置 / 个人设置 / 自建题库三个请求互不依赖，并行拉取（原来串行等 3 个来回） */
+    setSync('正在载入个人设置与题库…', 'ok');
+    await Promise.all([loadAI(), loadProfile(), loadBank()]);   // 每个人的 Key 各存各的，以自己那份为准
     setSync(API.llm ? '✓ 后端已连接 · AI 复盘在线' : '✓ 后端已连接 · 复盘走本地规则（点左下角设置）', 'ok');
-    await loadProfile();
     if (PROF.exam_date) examDate = PROF.exam_date;
-    await loadBank();
     render();
   } catch (e) {
     if (e && e.status === 401) {
@@ -1669,6 +1682,7 @@ function render() {
   renderTop();
   renderStats();
   const work = $('#work');
+  work.removeAttribute('aria-busy');
   work.innerHTML = '';
   if (state.view === 'notes') work.appendChild(renderNotes());
   else if (state.view === 'exp') work.appendChild(renderExpressions());
@@ -7099,6 +7113,12 @@ document.addEventListener('keydown', (e) => {
   render();
   await boot();
   render();
+  try {
+    window.__bootMs = Math.round(performance.now());
+    const wk = document.getElementById('work');
+    if (wk) wk.removeAttribute('aria-busy');
+    document.documentElement.dataset.bootMs = String(window.__bootMs);
+  } catch (e) {}
   if (localStorage.getItem('manshuo.guide') === '1') {
     const g = document.getElementById('guide');
     if (g) g.classList.add('hide');

@@ -11,7 +11,7 @@
 [![Vanilla JS](https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?logo=javascript&logoColor=black)](#-技术架构)
 [![Local First](https://img.shields.io/badge/Local--First-Offline%20Ready-7C8A66)](#-隐私与安全)
 [![Tests](https://img.shields.io/badge/Tests-615%20passed-brightgreen)](#-测试与质量保障)
-[![Version](https://img.shields.io/badge/Version-v3.15.0-B4795C)]()
+[![Version](https://img.shields.io/badge/Version-v3.16.0-B4795C)]()
 
 [✨ 功能亮点](#-功能亮点) · [🚀 快速开始](#-快速开始) · [🏗️ 技术架构](#-技术架构) · [📖 接口与数据表](#-接口说明) · [🧪 测试](#-测试与质量保障) · [🗺️ 后续计划](#-优化清单与路线图)
 
@@ -127,6 +127,7 @@
 - **清空我的练习记录（v3.13）**：「我的设置 → 我的数据」新增「清空我的练习记录」按钮，两步确认（第一次点击变「再点一次，确认清空」，4 秒内再点生效）——后端 `DELETE /api/practice-data` 删除当前用户的答案、历史复盘、录音（含音频文件）、收藏、表达本与模考记录，**保留账号、全部设置（主题 / 严格度 / 复盘显示模式 / 话题标记 / 导航名等）、AI 配置与自建题库**；前端同步清空浏览器缓存（答案 / 待同步队列 / 收藏 / 表达本 / 历史分数 / 离线模考记录）并刷新统计；返回每类删除计数显示在设置底部；清空前导出的备份在清空后仍可恢复，也不影响其他用户。
 - **历史复盘详情升级（v3.14）**：历史复盘弹窗（从题目面板「上次 x.x 分 · 回看」或复盘里「这道题练过 n 次」进入）现在完整展示当次记录——四维评分带悬停口径说明，并补上**当次的逐句诊断**（逐句标色 + 地道改法）、高分替换、逻辑优化、**当次发音预估**（分数 + 薄弱点 + 免责说明）与**当次的考官追问**；旧报告没有这些字段时自动跳过，保持兼容。考官追问生成后会即时补存进复盘 payload（`PUT /api/reports/{id}/followups`，清洗、最多 10 条、按用户隔离、随备份走）。历史复盘里的录音回放也支持 **0.75× / 1× / 1.25× / 1.5×** 变速（重绘后保持所选速度）。
 - **无障碍与键盘导航（v3.15）**：所有弹层容器补上 `role="dialog"` / `aria-modal="true"` / `aria-label`（练习与复盘、模型与密钥、我的设置、我的题库、详情面板、菜单、选择用户），动态关闭按钮统一 `type="button"` + `aria-label="关闭"`，`#toast` 改为 `role="status" aria-live="polite"` 让读屏能听到提示。统一的焦点管理（`MutationObserver`）在任意弹层打开时把焦点移入（优先关闭按钮，设置带 `focusNav` 时仍落在导航输入框），关闭后还原到打开前的元素；焦点逃出最上层弹层会被拉回；`Tab / Shift+Tab` 在弹层内循环；`Esc` 逐层关闭。390px 窄屏下按钮 / 主题 tab / 标记 chip / 变速按钮最小 36px 高、菜单项 46px、关闭按钮 38px，并支持 `prefers-contrast: more` 加粗焦点轮廓。
+- **首屏加载体验与提速（v3.16）**：`index.html` 内置首屏启动骨架屏（3 张统计卡 + 2 块面板的 shimmer 占位与「正在加载题库与页面…」提示，`#work aria-busy="true"`），JS 加载前就有完整布局、不白屏；连接本机服务期间继续显示同一套骨架屏（「正在连接本机服务，马上就好…」）；`data.js` / `extras.js` 加 `rel="preload"` 提前并行拉取；`<noscript>` 提示需开启 JavaScript；启动时原本串行的 `loadAI / loadProfile / loadBank` 三个请求改为 `Promise.all` 并行（减少 2 个来回），并记录 `window.__bootMs` 到 `<html data-boot-ms>` 方便性能观测；390px 窄屏骨架屏 0 横向溢出（第三张统计卡自动隐藏）。
 - **键盘快捷键**：练习浮层内 `空格 / 回车` 开始、切换作答、结束；输入框内不误触发。
 - **口语要点 & 高分表达**：答题结构、扣分点、连接词、救场句、句型收藏，支持浏览器朗读。
 - **录音与回放**：浏览器直接录音；历史复盘里可回听当时的录音（按用户隔离）。
@@ -494,6 +495,7 @@ speaking-site/
 - [x] v3.6 录音草稿本机缓存：IndexedDB 自动保存录音 / 转写 / 语音指标，刷新或关闭后可「恢复草稿 / 丢弃」，7 天过期、按用户隔离、生成复盘或重录后清理，恢复后录音重新保存到服务端
 - [x] v3.7 AI 考官追问：`POST /api/followup`（大模型优先，离线模板回退：Part 1/2/3 模板 + 回答关键词 + 不重复追问）；复盘页追问区块（打字机动画、中文翻译、答题提示、换一个追问、朗读追问、写入 Markdown）；新增 `test_iter14.py`（35 项）
 - [x] v3.8 话题标记：薄弱话题 / 当季新题 / 保留题标记（题目面板一键切换 + 题季下拉），状态下拉新增三类筛选与数量，话题列表显示 ⚠ / 🆕 / 📚 图标；`profile.topic_marks` 服务端校验 / 隔离 / 备份恢复；新增 `test_iter15.py`（20 项）
+- [x] v3.16 首屏性能与加载体验：首屏静态骨架屏 + 连接中骨架屏、`data.js / extras.js` preload、`<noscript>` 提示；`boot()` 并行拉取 AI 配置 / 个人设置 / 自建题库（`Promise.all`）并记录 `window.__bootMs`；390px 骨架屏 0 溢出
 - [x] v3.15 无障碍与键盘导航复查：弹层 `role=dialog` / `aria-modal` / `aria-label`、关闭按钮 `aria-label="关闭"`、toast `role=status aria-live=polite`；焦点移入 / 关闭还原 / 焦点约束 / Tab 循环；390px 触控目标尺寸（按钮 36px、菜单 46px、关闭 38px）与 `prefers-contrast: more` 焦点轮廓
 - [x] v3.14 历史复盘详情升级：历史复盘显示当次逐句诊断 / 高分替换 / 逻辑优化 / 发音预估 / 考官追问（旧报告兼容），追问即时补存 `PUT /api/reports/{id}/followups`，历史录音回放支持 0.75×–1.5× 变速；新增 `test_iter19.py`（20 项）
 - [x] v3.13 清空我的练习记录（保留账号与设置）：`DELETE /api/practice-data` 删除答案 / 复盘 / 录音+文件 / 收藏 / 表达本 / 模考、保留账号 / profile / AI 配置 / 自建题库；设置面板两步确认按钮 + 同步清本地缓存；新增 `test_iter18.py`（21 项）
@@ -560,6 +562,7 @@ speaking-site/
 - `v2.1.0` **氛围与深度**：参考主流口语 / 听力学习产品新增四项——🎧「每日一听英文歌」（`web/extras.js` 24 首歌单按日期轮换，含推荐语、听法、3 个可朗读可收藏的表达、本周歌单、换一首与正版搜索链接，不内嵌版权音频）；🎧「逐句精听」（范文拆句、单句朗读、连播全文、盲听遮原文 / 看原文 / 再遮住、收进表达本）；⚡「60 秒快问快答」（Part 1 随机热身题、60 秒倒计时、下一题 / 跳过 / 提前结束、本地最佳纪录与破纪录庆祝）；学习报告新增「最近 12 周练习热力图」与「10 枚成就徽章」（`/api/progress` 增加 `heatmap / achievements / max_streak / answers_count / phrases_count`，离线模式本地同口径计算）；顶栏加「🎧 每日一听」胶囊按钮；`test_progress.py` 扩到 56 项
 - `v2.2.0` **全真模考 + 听歌打卡**：顶栏「🎓 模考」与菜单新增「全真模考」——按考试顺序「热身快问 3 题 → 话题卡独白 1 张 → 深度讨论 2 题」三关连练一套（共 6 题，沿用平时计时与复盘流程，标题/复盘带「🎓 全真模考 x/6」徽章，复盘主按钮变「下一关 →」），练完出「模考小结」（整套平均对照目标、完成题数、最高部分、三部分各自平均并标出最弱项与建议、每题本次得分可点回题目，可查看学习报告或再考一套）；每日一听新增「○ 今天听过了」打卡与本周歌单「已听打卡 x / 7」✓ 标记（本机按用户保存）；窄屏隐藏顶栏模考胶囊、菜单里照常进入；版本 2.2.0
 - `v3.0.0` **深度学习闭环**：① 模考记录——新增 `mock_exams` 表与 `GET/POST/DELETE /api/mocks`，模考小结自动存档（离线存本机），新增「🎓 模考记录」面板（次数 / 最高 / 最近 / 对比上次 / 最近 10 次走势 / 历次列表 / 点一条看详情与逐题得分 / 两步删除），学习报告新增「全真模考记录」区块，随备份恢复迁移并每人保留最近 100 次；② 逐句精听升级「跟读录音对比」——每句可 🎤 跟读（MediaRecorder），录完可 ▶ 我的 / 🎤 重录 / ×，和 ▶ 听 交替对比，仅当前页面不落盘，关掉自动停录音、释放麦克风与 URL，无权限有中文提示；③ 新增「📚 话题词伙」——`web/extras.js` 内置 10 个高频话题 × 8 个地道词伙与原创例句（带中文释义），入口在口语要点标签 / 高分表达 / 菜单，可朗读词伙与例句、一键把「词伙 — 中文」收进表达本；④ 每日一听新增「连续听歌 x 天 🔥」、5 天鼓励与 7 天集满奖励横幅；新增 `test_mocks.py`（33 项）
+- `v3.16.0` **首屏性能与加载体验**：`web/index.html` `#work` 内置 `.boot-skel` 首屏骨架屏（3 张 `.boot-card` + 2 块 `.boot-panel` + `.boot-hint`），`rel="preload"` 预加载 `data.js?v=2 / extras.js?v=2`，`<noscript>` 提示；`web/app.js` 新增 `BOOT_SKELETON_HTML`，`boot()` 连接期间显示同款骨架屏，`loadAI / loadProfile / loadBank` 改为 `Promise.all` 并行，启动完成后记录 `window.__bootMs` 与 `data-boot-ms`，`render()` 清除 `aria-busy`；`web/styles.css` 新增启动骨架屏样式与窄屏两列布局（第三卡隐藏）
 - `v3.15.0` **无障碍与键盘导航**：`web/index.html` 为 7 个弹层容器添加 `role="dialog" aria-modal="true" aria-label`，`#toast` 加 `role="status" aria-live="polite"`；`web/app.js` 动态关闭按钮补 `type="button" aria-label="关闭"`，新增 `setupA11yFocus()`（MutationObserver 监听弹层 class、打开焦点移入、关闭焦点还原、`focusin` 约束、`Tab / Shift+Tab` 循环）；`web/styles.css` 调整关闭按钮 32px、窄屏触控目标（按钮 36px / 关闭 38px / 菜单项 46px / 导航项 44px）与 `prefers-contrast: more` 焦点轮廓
 - `v3.14.0` **历史复盘详情升级**：`server/db.py` 新增 `set_report_payload(uid, rid, payload)`；`server/main.py` 新增 `PUT /api/reports/{id}/followups`（清洗追问字段、最多 10 条、按用户隔离、404/401/422）；前端 `askFollowup` 每次追问后补存到复盘；历史复盘弹窗新增 `historyExtrasHTML(hr)`（逐句诊断 / 高分替换 / 逻辑优化 / 发音预估 / 考官追问，旧报告自动跳过）与四维 `title` 口径说明；`loadHistoryAudio` 增加 `#histRateRow` 0.75×–1.5× 变速并保留 `p.histRate`；新增 `test_iter19.py`（20 项）
 - `v3.13.0` **清空我的练习记录（保留账号与设置）**：`server/db.py` 新增 `clear_practice_data(uid)`（删除 answers / reports / recordings 与音频文件 / favorites / phrases / mock_exams，返回删除计数，保留 users、ai 与自建 topics）；`server/main.py` 新增 `DELETE /api/practice-data`；前端设置面板「我的数据」新增「清空我的练习记录」两步确认按钮（第一次变「再点一次，确认清空」4 秒超时），成功后同步清空本机 `store.answers / pendingAnswers / FAV / PHRASE_BOOK / HIST / 离线模考缓存`、刷新统计并显示每类删除数量；新增 `test_iter18.py`（21 项）

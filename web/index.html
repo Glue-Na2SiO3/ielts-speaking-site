@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>慢慢说 · 雅思口语练习</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%23F6F2E5%27/%3E%3Ctext x=%2732%27 y=%2744%27 font-size=%2736%27 text-anchor=%27middle%27 font-family=%27serif%27 fill=%27%235B5A46%27%3E慢%3C/text%3E%3C/svg%3E" />
-<link rel="stylesheet" href="styles.css?v=47" />
+<link rel="stylesheet" href="styles.css?v=49" />
+<link rel="preload" href="data.js?v=2" as="script" />
+<link rel="preload" href="extras.js?v=2" as="script" />
 </head>
 <body>
 <div class="app">
@@ -81,7 +83,18 @@
 
     <div class="stats" id="stats"></div>
 
-    <section class="work" id="work"></section>
+    <section class="work" id="work" aria-busy="true">
+      <div class="boot-skel" aria-hidden="true">
+        <div class="boot-cards">
+          <div class="boot-card"><div class="sk sk-line short"></div><div class="sk sk-title"></div><div class="sk sk-line"></div></div>
+          <div class="boot-card"><div class="sk sk-line short"></div><div class="sk sk-title"></div><div class="sk sk-line"></div></div>
+          <div class="boot-card"><div class="sk sk-line short"></div><div class="sk sk-title"></div><div class="sk sk-line"></div></div>
+        </div>
+        <div class="boot-panel"><div class="sk sk-title"></div><div class="sk sk-line"></div><div class="sk sk-line"></div><div class="sk sk-line short"></div></div>
+        <div class="boot-panel"><div class="sk sk-title"></div><div class="sk sk-line"></div><div class="sk sk-line short"></div></div>
+      </div>
+      <div class="boot-hint" id="bootHint">正在加载题库与页面…</div>
+    </section>
 
     <div class="statusbar">
       <div class="export" id="exportBtn">↑ 导出当前话题</div>
@@ -118,9 +131,10 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<noscript><div style="padding:18px;font-family:system-ui,sans-serif;color:#5B5A46">慢慢说需要开启 JavaScript 才能加载题库、朗读和计时器，请在浏览器设置里允许 JavaScript 后刷新。</div></noscript>
 <script src="data.js?v=2"></script>
 <script src="extras.js?v=2"></script>
-<script src="app.js?v=73"></script>
+<script src="app.js?v=74"></script>
 </body>
 </html>
 
