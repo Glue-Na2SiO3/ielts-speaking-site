@@ -1768,11 +1768,36 @@ function renderNotes() {
 }
 
 /* ---------------- 高分表达 ---------------- */
+/* v3.37：一键复制纯文本（优先 Clipboard API，失败回退 execCommand，再失败提示手动复制） */
+function copyPlainText(text, okMsg) {
+  const t = String(text || '').trim();
+  if (!t) { toast('没有可复制的内容'); return; }
+  const done = () => toast(okMsg || '已复制');
+  const fallback = () => {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = t;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      if (ok) done(); else toast('复制失败，请手动选中文字复制');
+    } catch (e) { toast('复制失败，请手动选中文字复制'); }
+  };
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(t).then(done).catch(fallback);
+  } else {
+    fallback();
+  }
+}
+
 function renderExpressions() {
   const wrap = el('div', 'panel');
   wrap.style.gridColumn = '1 / -1';
   wrap.appendChild(el('div', 'panel-head',
-    `<span class="panel-title">${esc(navName('exp'))} · 句型收藏</span><span class="panel-hint">${EXPRESSIONS.reduce((n, g) => n + g.items.length, 0)} 条 · 点击句子朗读，点 ＋ 收进「我的表达本」</span><button class="rand-btn" id="vocabOpenBtn2" type="button" title="按口语高频话题整理的地道词伙与例句">📚 话题词伙</button>`));
+    `<span class="panel-title">${esc(navName('exp'))} · 句型收藏</span><span class="panel-hint">${EXPRESSIONS.reduce((n, g) => n + g.items.length, 0)} 条 · 点击句子朗读，点「复制」复制，点 ＋ 收进「我的表达本」</span><button class="rand-btn" id="vocabOpenBtn2" type="button" title="按口语高频话题整理的地道词伙与例句">📚 话题词伙</button>`));
 
   const body = el('div', 'notes-body');
   const cols = el('div', 'exp-cols');
@@ -1783,14 +1808,21 @@ function renderExpressions() {
       const tx = el('span', 'exp-txt', esc(p));
       tx.onclick = () => speak(p, it);
       const saved = phraseHas(p);
+      const cp = el('button', 'exp-save exp-copy', '复制');
+      cp.type = 'button';
+      cp.title = '复制这个句型';
+      cp.setAttribute('aria-label', '复制这个句型');
+      cp.onclick = (ev) => { ev.stopPropagation(); copyPlainText(p, '已复制句型'); };
       const st = el('button', 'exp-save' + (saved ? ' on' : ''), saved ? '★' : '＋');
       st.type = 'button';
       st.title = saved ? '已在我的表达本里' : '把这个句型收进我的表达本';
+      st.setAttribute('aria-label', saved ? '已在我的表达本里' : '把这个句型收进我的表达本');
       st.onclick = async (ev) => {
         ev.stopPropagation();
-        if (await addPhrase(p, '高分表达')) { st.textContent = '★'; st.classList.add('on'); st.title = '已在我的表达本里'; }
+        if (await addPhrase(p, '高分表达')) { st.textContent = '★'; st.classList.add('on'); st.title = '已在我的表达本里'; st.setAttribute('aria-label', '已在我的表达本里'); }
       };
       it.appendChild(tx);
+      it.appendChild(cp);
       it.appendChild(st);
       cols.appendChild(it);
     });
@@ -5955,6 +5987,7 @@ function renderPhrasesSheet() {
             <small>${esc(srcLabel(p.source))}${fmtPhraseWhen(p.created_at) ? ' · ' + esc(fmtPhraseWhen(p.created_at)) : ''}</small>
           </div>
           <button class="ph-play btn ghost mini" type="button" title="朗读这句">▶ 朗读</button>
+          <button class="ph-copy btn ghost mini" type="button" title="复制这句">复制</button>
           <button class="ph-del btn ghost mini" type="button" title="从表达本移除">删除</button>
         </div>`).join('')}
     </div>` : `
@@ -6024,9 +6057,11 @@ function renderPhrasesSheet() {
     if (!ph) return;
     const textEl = row.querySelector('.ph-text');
     const playBtn = row.querySelector('.ph-play');
+    const copyBtn = row.querySelector('.ph-copy');
     const delBtn = row.querySelector('.ph-del');
     textEl.onclick = () => speak(ph.text, playBtn);
     playBtn.onclick = () => speak(ph.text, playBtn);
+    if (copyBtn) copyBtn.onclick = (ev) => { ev.stopPropagation(); copyPlainText(ph.text, '已复制这句表达'); };
     delBtn.onclick = async () => {
       if (armed !== ph.id) {
         armed = ph.id;

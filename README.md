@@ -11,7 +11,7 @@
 [![Vanilla JS](https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?logo=javascript&logoColor=black)](#-技术架构)
 [![Local First](https://img.shields.io/badge/Local--First-Offline%20Ready-7C8A66)](#-隐私与安全)
 [![Tests](https://img.shields.io/badge/Tests-802%20passed-brightgreen)](#-测试与质量保障)
-[![Version](https://img.shields.io/badge/Version-v3.36.0-B4795C)]()
+[![Version](https://img.shields.io/badge/Version-v3.37.0-B4795C)]()
 
 [✨ 功能亮点](#-功能亮点) · [🚀 快速开始](#-快速开始) · [🏗️ 技术架构](#-技术架构) · [📖 接口与数据表](#-接口说明) · [🧪 测试](#-测试与质量保障) · [🗺️ 后续计划](#-优化清单与路线图)
 
@@ -130,6 +130,7 @@
 - **首屏加载体验与提速（v3.16）**：`index.html` 内置首屏启动骨架屏（3 张统计卡 + 2 块面板的 shimmer 占位与「正在加载题库与页面…」提示，`#work aria-busy="true"`），JS 加载前就有完整布局、不白屏；连接本机服务期间继续显示同一套骨架屏（「正在连接本机服务，马上就好…」）；`data.js` / `extras.js` 加 `rel="preload"` 提前并行拉取；`<noscript>` 提示需开启 JavaScript；启动时原本串行的 `loadAI / loadProfile / loadBank` 三个请求改为 `Promise.all` 并行（减少 2 个来回），并记录 `window.__bootMs` 到 `<html data-boot-ms>` 方便性能观测；390px 窄屏骨架屏 0 横向溢出（第三张统计卡自动隐藏）。
 - **备份恢复补齐模考记录（v3.23）**：「我的设置 → 从备份恢复」之前只恢复答案 / 设置 / 复盘 / 收藏 / 表达本，漏了备份文件里的模考记录（后端 `/api/restore` 与导出早已支持）；现在会一并提交 `mocks` 并恢复（去重计数），设置底部状态与 toast 会显示「恢复成功：x 条答案、y 条历史复盘、…、z 条模考记录」，同时刷新本机模考缓存与统计；设置里的备份说明也更新为「答案 + 历史复盘（含逐句诊断 / 发音预估 / 考官追问）+ 收藏 + 表达本 + 模考记录 + 设置」。
 - **四套主题对比度审计（v3.25）**：逐主题（暖阳米 / 青竹林 / 海盐蓝 / 暮霞紫）用 WCAG 对比度公式实测 20 个关键文字元素，发现辅助文字 `--ink-3` 对卡片底色只有 2.8–3.4:1、发音分数 `--accent` 3.8–4.45:1 → 四套主题统一把 `--ink-3` 压深（暖 `#756D5B` / 森 `#5F725A` / 海 `#586D77` / 暮 `#665863`），发音预估分数改用 `--accent-ink`，快速点评卡 / 轻练习徽章 / 薄弱 chip / 删除确认色改用主题变量（`--quick-bg / --quick-line / --tag-warm-bg / --tag-warm-line / --tag-warm-ink / --danger-ink`），冷色与紫色主题下不再出现突兀的暖米色硬编码；复测四套主题 20 个元素全部 ≥ 4.5:1（最低 4.70–5.91）。
+- **表达本与高分表达一键复制句子（v3.37）**：新增 `copyPlainText(text, okMsg)`（优先 `navigator.clipboard.writeText`，失败回退临时 `textarea + document.execCommand('copy')`，再失败 toast 提示手动选中复制）：表达本每句在「▶ 朗读 / 删除」之间新增「复制」按钮（toast「已复制这句表达」）；「高分表达」每条句型新增「复制」胶囊按钮（`exp-copy`，toast「已复制句型」）并补 `aria-label`，面板提示更新为「点击句子朗读，点『复制』复制，点 ＋ 收进『我的表达本』」；390px 下表达本行自动换行、复制按钮与高分表达按钮均无横向溢出。`app.js?v=92` / `styles.css?v=55`。
 - **我的题库「填入示例 JSON」（v3.36）**：导入面板按钮行新增「填入示例 JSON」按钮（`#bkSample`，在「下载模板」旁）：点击后把内置的 part 1 快问（我的专业 2 题）+ part 2 话题卡（一次难忘的旅行，cue / bullets / sample）双示例填入 `#bkText` 并实时刷新预览，状态栏提示「确认上方预览无误后，点『导入』才会真正加入题库」，不直接导入、不写入服务端；用户仍可修改后手动点「导入」。`app.js?v=91`。
 - **搜索框与输入框 Esc 增强（v3.35）**：新增捕获阶段 `keydown` 监听（`isComposing` 时不干预）：主搜索框 `#searchInput` 聚焦且有内容时按 `Esc` 清空搜索并保持焦点（列表立即恢复全部主题、toast「已清空搜索（Esc）」），已经是空搜索时再按 `Esc` 让输入框失焦；表达本搜索框 `#phSearch` 有内容时按 `Esc` 清空查询并刷新列表（toast「已清空表达本搜索（Esc）」）、手动添加表达输入框 `#phInput` 有内容时 `Esc` 清空，输入框为空时不拦截，仍交给全局 `Esc` 关闭表达本面板。`app.js?v=90`。
 - **空状态与错误提示统一审校（v3.34）**：给关键空状态补上「下一步」入口并统一文案——目录搜索 / 筛选无结果时显示「没有匹配的话题」卡片 + 「清空搜索与筛选」按钮（一键恢复搜索、状态、分类筛选并 toast）；表达本为空时新增「去『高分表达』挑句子」按钮（关闭面板并切到高分表达视图）；学习报告没有复盘时新增「🎯 去今日一练」按钮（关闭面板直接随机开练）；「我的题库」导入列表空状态改为带图标的可操作引导（提示用「下载模板」/ 粘贴 JSON /「选文件导入」），JSON 写错 / 空 topics / 空导入 / 导入失败的提示都补上具体下一步（对照模板检查、重试等）。`app.js?v=89`。
@@ -515,6 +516,7 @@ speaking-site/
 - [x] v3.6 录音草稿本机缓存：IndexedDB 自动保存录音 / 转写 / 语音指标，刷新或关闭后可「恢复草稿 / 丢弃」，7 天过期、按用户隔离、生成复盘或重录后清理，恢复后录音重新保存到服务端
 - [x] v3.7 AI 考官追问：`POST /api/followup`（大模型优先，离线模板回退：Part 1/2/3 模板 + 回答关键词 + 不重复追问）；复盘页追问区块（打字机动画、中文翻译、答题提示、换一个追问、朗读追问、写入 Markdown）；新增 `test_iter14.py`（35 项）
 - [x] v3.8 话题标记：薄弱话题 / 当季新题 / 保留题标记（题目面板一键切换 + 题季下拉），状态下拉新增三类筛选与数量，话题列表显示 ⚠ / 🆕 / 📚 图标；`profile.topic_marks` 服务端校验 / 隔离 / 备份恢复；新增 `test_iter15.py`（20 项）
+- [x] v3.37 表达本与高分表达一键复制：`copyPlainText` 统一复制（Clipboard API + execCommand 回退）；表达本每句加「复制」、高分表达 44 条加「复制」胶囊；390px 实测无溢出；`app.js?v=92` / `styles.css?v=55`
 - [x] v3.36 我的题库「填入示例」按钮：`BANK_IMPORT_SAMPLE`（part1 2 题 + part2 1 张卡）一键填入 `#bkText` 并刷新预览、状态提示未导入；验证预览 2 主题（1 + 1）并实际导入 2 主题后删除清理；`app.js?v=91`
 - [x] v3.35 搜索框与输入框 Esc 增强：主搜索框有内容 Esc 清空并保持焦点 / 空时再 Esc 失焦；表达本搜索框与手动添加输入框有内容 Esc 清空、空时不拦截仍关面板；`app.js?v=90`
 - [x] v3.34 空状态与错误提示统一审校：目录无结果卡片 +「清空搜索与筛选」、表达本空状态「去高分表达挑句子」、学习报告空状态「去今日一练」、题库导入空状态可操作引导 + JSON 错误 / 空导入 / 导入失败提示补下一步；`app.js?v=89`
@@ -602,6 +604,7 @@ speaking-site/
 - `v2.1.0` **氛围与深度**：参考主流口语 / 听力学习产品新增四项——🎧「每日一听英文歌」（`web/extras.js` 24 首歌单按日期轮换，含推荐语、听法、3 个可朗读可收藏的表达、本周歌单、换一首与正版搜索链接，不内嵌版权音频）；🎧「逐句精听」（范文拆句、单句朗读、连播全文、盲听遮原文 / 看原文 / 再遮住、收进表达本）；⚡「60 秒快问快答」（Part 1 随机热身题、60 秒倒计时、下一题 / 跳过 / 提前结束、本地最佳纪录与破纪录庆祝）；学习报告新增「最近 12 周练习热力图」与「10 枚成就徽章」（`/api/progress` 增加 `heatmap / achievements / max_streak / answers_count / phrases_count`，离线模式本地同口径计算）；顶栏加「🎧 每日一听」胶囊按钮；`test_progress.py` 扩到 56 项
 - `v2.2.0` **全真模考 + 听歌打卡**：顶栏「🎓 模考」与菜单新增「全真模考」——按考试顺序「热身快问 3 题 → 话题卡独白 1 张 → 深度讨论 2 题」三关连练一套（共 6 题，沿用平时计时与复盘流程，标题/复盘带「🎓 全真模考 x/6」徽章，复盘主按钮变「下一关 →」），练完出「模考小结」（整套平均对照目标、完成题数、最高部分、三部分各自平均并标出最弱项与建议、每题本次得分可点回题目，可查看学习报告或再考一套）；每日一听新增「○ 今天听过了」打卡与本周歌单「已听打卡 x / 7」✓ 标记（本机按用户保存）；窄屏隐藏顶栏模考胶囊、菜单里照常进入；版本 2.2.0
 - `v3.0.0` **深度学习闭环**：① 模考记录——新增 `mock_exams` 表与 `GET/POST/DELETE /api/mocks`，模考小结自动存档（离线存本机），新增「🎓 模考记录」面板（次数 / 最高 / 最近 / 对比上次 / 最近 10 次走势 / 历次列表 / 点一条看详情与逐题得分 / 两步删除），学习报告新增「全真模考记录」区块，随备份恢复迁移并每人保留最近 100 次；② 逐句精听升级「跟读录音对比」——每句可 🎤 跟读（MediaRecorder），录完可 ▶ 我的 / 🎤 重录 / ×，和 ▶ 听 交替对比，仅当前页面不落盘，关掉自动停录音、释放麦克风与 URL，无权限有中文提示；③ 新增「📚 话题词伙」——`web/extras.js` 内置 10 个高频话题 × 8 个地道词伙与原创例句（带中文释义），入口在口语要点标签 / 高分表达 / 菜单，可朗读词伙与例句、一键把「词伙 — 中文」收进表达本；④ 每日一听新增「连续听歌 x 天 🔥」、5 天鼓励与 7 天集满奖励横幅；新增 `test_mocks.py`（33 项）
+- `v3.37.0` **表达本与高分表达一键复制句子**：`web/app.js` 新增 `copyPlainText`（Clipboard API → `execCommand` 回退 → 失败提示），`renderExpressions` 每条句型加 `exp-copy`「复制」按钮（补 `aria-label`，提示文案更新），`renderPhrasesSheet` 每行新增 `.ph-copy`「复制」按钮并在 `renderPhrasesSheet` 事件绑定中调用；`web/styles.css` 追加 `.exp-copy{width:auto;min-width:22px;padding:0 7px;border-radius:999px;font-size:10px;opacity:.78}`；`app.js?v=92` / `styles.css?v=55`
 - `v3.36.0` **我的题库「填入示例 JSON」**：`web/app.js` 新增 `BANK_IMPORT_SAMPLE`（part 1「示例：我的专业」2 题 + part 2「示例：一次难忘的旅行」cue/bullets/sample）；`renderBank` 按钮行新增 `#bkSample`「填入示例 JSON」，点击填充 `#bkText`、调用 `updatePreview()`、设置状态提示并把焦点移回输入框开头；`app.js?v=91`
 - `v3.35.0` **搜索框与输入框 Esc 增强**：`web/app.js` 新增捕获阶段 `document keydown`（`Escape`）：`#searchInput` 有内容 → `preventDefault + stopPropagation`、清空 `value/state.search`、`render()` 后重新聚焦并把光标放到开头、toast「已清空搜索（Esc）」；空搜索 → `blur()`；`#phSearch` 有内容 → 清空并派发 `input` 事件刷新筛选、toast「已清空表达本搜索（Esc）」；`#phInput` 有内容 → 清空；两者为空时不拦截，保留全局 Esc 关闭面板行为；`app.js?v=90`
 - `v3.34.0` **空状态与错误提示统一审校**：`web/app.js` 目录空结果由纯文字改为 `.sheet-empty` 卡片并新增 `#emptyResetBtn`（清空 `state.search / status / catFilter` 与 `#searchInput`、重绘并 toast）；`renderPhrasesSheet` 空表达本新增 `#phGoExpBtn`（关闭面板切到 `state.view='exp'`）；`renderProgressSheet` 无复盘新增 `#rpGoPracticeBtn`（调 `runDailyPractice()`）；`renderBank` 空导入列表改为 `.sheet-empty` 说明，`updatePreview` 与 `bkImport` 的 JSON / 空 topics / 空输入 / 失败提示补充下一步；`app.js?v=89`
