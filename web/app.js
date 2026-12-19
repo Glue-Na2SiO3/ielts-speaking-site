@@ -1484,6 +1484,7 @@ function renderProgressSheet(data, offline, mocks) {
       <div class="sheet-empty-ic">📝</div>
       <b>还没有复盘记录</b>
       <p>练完一题并点「生成复盘」后，这里会出现四维能力、成绩走势、练习热力图、成就徽章和最该重练的题。</p>
+      <div class="rec-row" style="margin-top:14px"><button class="btn primary" id="rpGoPracticeBtn" type="button">🎯 去今日一练</button></div>
     </div>`;
   } else {
     if (dims.length) {
@@ -1622,6 +1623,8 @@ function renderProgressSheet(data, offline, mocks) {
   if (!box) return;
   const rpPdfBtn = box.querySelector('#rpExportPdfBtn');
   if (rpPdfBtn) rpPdfBtn.onclick = () => openProgressPrint(data, offline, mocks);
+  const rpGoBtn = box.querySelector('#rpGoPracticeBtn');
+  if (rpGoBtn) rpGoBtn.onclick = () => { closeReportSheet(); runDailyPractice(); };
   box.querySelectorAll('.rp-weak-row[data-qid]').forEach(btn => {
     btn.onclick = () => { if (jumpToQuestion(btn.dataset.qid)) toast('已定位到这道题，再来一遍吧'); };
   });
@@ -2127,7 +2130,20 @@ function renderPracticeView() {
 
   const listBox = el('div', 'list');
   if (!shown.length) {
-    listBox.appendChild(el('div', 'topic', `<span class="topic-sub" style="padding:8px">没有匹配的话题</span>`));
+    const empty = el('div', 'sheet-empty');
+    empty.style.cssText = 'padding:18px 10px 14px;border:1px dashed var(--line);border-radius:10px;margin:6px 2px;';
+    empty.innerHTML = `<div class="sheet-empty-ic">🔍</div><b>没有匹配的话题</b><p>换个关键词或筛选条件试试；也可以一键清空搜索和筛选，看回全部 ${list.length} 个主题。</p><div class="rec-row" style="margin-top:12px"><button class="btn ghost mini" id="emptyResetBtn" type="button">清空搜索与筛选</button></div>`;
+    empty.querySelector('#emptyResetBtn').onclick = () => {
+      state.search = '';
+      state.status = 'all';
+      state.catFilter = 'all';
+      const si = $('#searchInput');
+      if (si) si.value = '';
+      render();
+      savePos();
+      toast('已清空搜索与筛选');
+    };
+    listBox.appendChild(empty);
   }
   const topicRow = (t) => {
     const idx = list.indexOf(t);
@@ -5952,6 +5968,7 @@ function renderPhrasesSheet() {
       <div class="sheet-empty-ic">📒</div>
       <b>表达本还是空的</b>
       <p>复盘报告里的「改写成可背版本 / 示范答案」旁边有「＋ 收进表达本」，左侧「高分表达」每句后面也有 ＋。把打动你的好句收进来，口语考试前翻两遍。</p>
+      <div class="rec-row" style="margin-top:14px"><button class="btn primary" id="phGoExpBtn" type="button">去「高分表达」挑句子</button></div>
     </div>`}`;
   const box = sheetShell('📒 我的表达本', filtering ? `${shown.length} / ${list.length} 句` : `${list.length} 句`, html);
   if (!box) return;
@@ -5978,6 +5995,15 @@ function renderPhrasesSheet() {
   box.querySelectorAll('#phClear, #phResetFilter').forEach(btn => {
     btn.onclick = () => { phQuery = ''; phSource = 'all'; renderPhrasesSheet(); };
   });
+  const phGoExp = box.querySelector('#phGoExpBtn');
+  if (phGoExp) phGoExp.onclick = () => {
+    closeReportSheet();
+    state.view = 'exp';
+    state.editing = false;
+    render();
+    savePos();
+    toast('在「高分表达」里点句子旁的 ＋ 就能收进表达本');
+  };
   const input = box.querySelector('#phInput');
   const addBtn = box.querySelector('#phAddBtn');
   const doAdd = async () => {
@@ -6701,7 +6727,7 @@ function renderBank() {
             <button class="ai-btn bk-go" data-id="${esc(t.id)}" data-part="${p}" type="button">去练习</button>
             <button class="ai-btn bk-del" data-id="${esc(t.id)}" type="button">删除</button>
           </div>`;
-        }).join('') : '<div class="hint">还没有导入过，内置题库不受影响。</div>'}
+        }).join('') : '<div class="sheet-empty" style="padding:16px 10px 12px"><div class="sheet-empty-ic">📥</div><b>还没有导入过自建主题</b><p>点上方「下载模板」照着示例填，或直接粘贴 JSON /「选文件导入」；内置题库不受影响。</p></div>'}
       </div>
     </div>`;
 
@@ -6727,13 +6753,13 @@ function renderBank() {
     let data;
     try { data = JSON.parse(raw); } catch (e) {
       pv.className = 'bk-preview bad';
-      pv.textContent = 'JSON 还没写对：' + String(e.message || '').slice(0, 80);
+      pv.textContent = 'JSON 还没写对：' + String(e.message || '').slice(0, 80) + '（对照「下载模板」检查引号和逗号后会自动刷新预览）';
       return;
     }
     const rawTopics = Array.isArray(data) ? data : (data && data.topics) || [];
     if (!Array.isArray(rawTopics) || !rawTopics.length) {
       pv.className = 'bk-preview bad';
-      pv.textContent = '里面没有 topics 数组，或者 topics 是空的。';
+      pv.textContent = '里面没有 topics 数组，或者 topics 是空的 —— 点「下载模板」看看标准格式。';
       return;
     }
     const count = { 1: 0, 2: 0, 3: 0 };
@@ -6792,7 +6818,7 @@ function renderBank() {
   $b('bkImport').onclick = async () => {
     let data;
     const raw = $b('bkText').value.trim();
-    if (!raw) { status('先把 JSON 贴进来', 'err'); return; }
+    if (!raw) { status('先把 JSON 贴进来，或点「选文件导入」', 'err'); return; }
     try {
       data = JSON.parse(raw);
     } catch (e) {
@@ -6831,7 +6857,7 @@ function renderBank() {
       const fresh = document.getElementById('bkStatus');
       if (fresh) { fresh.textContent = okMsg; fresh.className = 'ai-status ok'; }
     } catch (e) {
-      status('导入失败：' + e.message, 'err');
+      status('导入失败：' + e.message + '（检查 JSON 格式和字段后可以再点一次「导入」重试）', 'err');
     }
   };
 
