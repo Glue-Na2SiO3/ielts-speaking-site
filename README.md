@@ -10,8 +10,8 @@
 [![SQLite](https://img.shields.io/badge/SQLite-Local-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![Vanilla JS](https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?logo=javascript&logoColor=black)](#-技术架构)
 [![Local First](https://img.shields.io/badge/Local--First-Offline%20Ready-7C8A66)](#-隐私与安全)
-[![Tests](https://img.shields.io/badge/Tests-714%20passed-brightgreen)](#-测试与质量保障)
-[![Version](https://img.shields.io/badge/Version-v3.20.0-B4795C)]()
+[![Tests](https://img.shields.io/badge/Tests-720%20passed-brightgreen)](#-测试与质量保障)
+[![Version](https://img.shields.io/badge/Version-v3.21.0-B4795C)]()
 
 [✨ 功能亮点](#-功能亮点) · [🚀 快速开始](#-快速开始) · [🏗️ 技术架构](#-技术架构) · [📖 接口与数据表](#-接口说明) · [🧪 测试](#-测试与质量保障) · [🗺️ 后续计划](#-优化清单与路线图)
 
@@ -46,7 +46,7 @@
     <td colspan="2" align="center"><img src="docs/screenshots/song.png" alt="每日一听英文歌：每天推荐一首适合练口语的英文歌 + 3 个值得记的表达 + 本周歌单" width="64%" /></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>每日一听英文歌 · 24 首歌单按天推荐 / 为什么听 / 怎么听 / 3 个表达可朗读可收藏 / 本周歌单 / 每天听完可以打卡</sub></td>
+    <td colspan="2" align="center"><sub>每日一听英文歌 · 30 首歌单按天推荐 / 为什么听 / 怎么听 / 3 个表达可朗读可收藏 / 本周歌单 / 每天听完可以打卡</sub></td>
   </tr>
   <tr>
     <td colspan="2" align="center"><img src="docs/screenshots/exam.png" alt="全真模考小结：整套平均、目标达成、三部分各自平均与最弱项、每题本次得分" width="64%" /></td>
@@ -108,7 +108,7 @@
 ### 🎓 像真考试一样走完一整套：全真模考
 - **三关连练一套**：顶栏「🎓 模考」或菜单打开——按真实考试顺序 **热身快问 3 题 → 话题卡独白 1 张 → 深度讨论 2 题**（共 6 题）连着走完；每题沿用平时节奏（Part 1/3 准备 15 秒 · 作答 45 秒，Part 2 准备 60 秒 · 作答 120 秒，可跳过录音直接写复盘），标题和复盘里都有「🎓 全真模考 x/6 · 当前部分」徽章，复盘主按钮变成「下一关 →」，Part 1 结束还会提醒下一关是话题卡。
 - **模考小结 + 模考记录**：6 题练完弹出「全真模考完成」——整套平均分（对照目标分）、完成题目数、最高部分；三个部分各自平均并标出**本次最弱项** + 一句针对该部分的建议；列出每道题本次得分（点任意一题可回去看复盘 / 再练一遍）；可一键「查看学习报告」「📜 历次模考」或「再考一套」。**每次模考自动存入「模考记录」**：点「📜 历次模考」（菜单里也有，学习报告里也有「全真模考记录」区块）能看到模考次数、最高平均、最近一次、对比上次，最近 10 次走势柱图，历次模考列表（时间、完成题数、三部分分数），点任意一条回看那次的小结（三部分表现、逐题得分可跳回题目）或两步确认删除；每个用户保留最近 100 次，随备份迁移。模考里生成的复盘照常进入学习报告、热力图与徽章统计。
-- **🎧 每日一听英文歌**：顶部「🎧 每日一听」或菜单打开——**24 首**适合练口语的英文歌按日期每天推荐一首：原创推荐语（为什么适合备考听）、「今天这样听」的具体步骤、**3 个值得记的表达**（带中文释义，可朗读、可一键收进我的表达本）、可点击切换的「本周歌单」；听完点 **「○ 今天听过了」** 给今天打卡，本周歌单会打 ✓ 并显示「已听打卡 x / 7」和「连续听歌 x 天 🔥」，集满 5 天给鼓励、集满 7 天出现完成奖励横幅（本机按用户保存）；支持「换一首」「回到今日推荐」「去 YouTube 搜这首歌」。不内嵌任何受版权保护的音频/歌词，只做学习卡片，歌曲请到正版平台收听。
+- **🎧 每日一听英文歌**：顶部「🎧 每日一听」或菜单打开——**30 首**适合练口语的英文歌按日期每天推荐一首（v3.21 新增 6 首：You've Got a Friend / Three Little Birds / Roar / Castle on the Hill / Let It Go / What Makes You Beautiful，歌单编号自动变为 x/30）：原创推荐语（为什么适合备考听）、「今天这样听」的具体步骤、**3 个值得记的表达**（带中文释义，可朗读、可一键收进我的表达本）、可点击切换的「本周歌单」；听完点 **「○ 今天听过了」** 给今天打卡，本周歌单会打 ✓ 并显示「已听打卡 x / 7」和「连续听歌 x 天 🔥」，集满 5 天给鼓励、集满 7 天出现完成奖励横幅（本机按用户保存）；支持「换一首」「回到今日推荐」「去 YouTube 搜这首歌」。不内嵌任何受版权保护的音频/歌词，只做学习卡片，歌曲请到正版平台收听。
 - **🎧 逐句精听 + 跟读录音**：题目面板的「🎧 精听」、复盘 / 历史复盘范文旁的「🎧 精听」，会把范文拆成一句一句：单句「▶ 听」、「▶ 连播全文」、打开「🙈 遮住原文（盲听）」后每句先盲听再点「看原文」核对（还能「再遮住」）；**每句可以「🎤 跟读」录下自己的声音**，录完出现「▶ 我的」「🎤 重录」「×」，把「▶ 我的」和「▶ 听」交替播放对比语音语调；跟读录音只存在当前页面（关掉即清空、不上传），麦克风没授权会给出中文提示。整篇也能一键收进表达本。
 - **📚 话题词伙（18 个话题 · 144 个地道表达）**：在「口语要点」顶部的「📚 话题词伙」标签或「高分表达」右上角按钮打开（菜单里也有）——v3.19 从 10 话题扩到 18 个高频话题（新增 工作 / 家庭 / 朋友 / 音乐 / 运动 / 购物 / 天气 / 阅读），共 144 个词伙与常用句（全库英文词伙与中文意思均不重复），每条带中文意思和一句原创英文例句，可「▶ 词伙」「▶ 例句」听发音，也可以「＋ 收藏」把「词伙 — 中文」收进我的表达本。
 - **⚡ 60 秒快问快答**：Part 1 目录顶部的「⚡ 快问快答」（菜单里也有）——60 秒倒计时内随机弹热身快问，大声用 2–3 句回答后点「下一题」，不录音、不评分、只和自己比数量；结束显示答完题数、跳过题数和**历史最佳**（本机按用户保存），破纪录会庆祝一下，适合每天开口热身。
@@ -351,7 +351,7 @@ speaking-site/
 .\.venv\Scripts\python.exe tools\run_tests.py tools\test_iter5.py
 ```
 
-最近一次运行：**31 个脚本 · 714 项检查 · 全部通过** ✅
+最近一次运行：**31 个脚本 · 720 项检查 · 全部通过** ✅
 
 | 脚本 | 覆盖内容 | 检查数 |
 | --- | --- | ---: |
@@ -385,7 +385,7 @@ speaking-site/
 | `test_iter18.py` | 清空我的练习记录 `DELETE /api/practice-data`：401、清除计数（答案 / 复盘 / 收藏 / 表达本 / 模考）、清空后 state / progress / mocks / phrases / 导出答案均为空、保留 profile 设置 / 自建题库 / AI 配置、用户列表仍在、不影响其他用户、重复清空计数为 0、清空前备份可恢复、清空后注销正常 | 21 |
 | `test_iter19.py` | 历史复盘补存考官追问 `PUT /api/reports/{id}/followups`：清洗（空白规整、截断 300/160/40、engine 归类、跳过空英文、最多 10 条）、覆盖与清空、历史详情持久化且不破坏 total/dims/issues、备份包含、他人复盘 404、不存在 404、401、非数组 422、按用户隔离 | 20 |
 | `test_pack.py` | 打包发布校验：`keep()` 排除整个 `data/`（app.db / models / backups / audio）、`.env`、`.venv`、测试与开发脚本、日志 / 缓存 / zip；保留必需运行文件；临时打 zip 校验 CRC、目录前缀、无隐私数据、必需文件齐全、体积 < 30MB（实测 33 个文件 / 2.6MB） | 53 |
-| `test_extras.py` | 拓展内容校验（Node 沙箱执行 `extras.js` 与 `data.js`）：VOCAB_PACKS 18 话题 × 8 = 144、id 唯一、新增 8 话题齐全、词伙 / 中文 / 例句不重复；SONG_DAILY 结构完整；EXPRESSIONS 5 组 / 44 条、新分组「讨论与收束」12 条、不重复、与 `server/seed.json` 一致、题库仍 11,469 题且范文无缺失 | 46 |
+| `test_extras.py` | 拓展内容校验（Node 沙箱执行 `extras.js` 与 `data.js`）：VOCAB_PACKS 18 话题 × 8 = 144、id 唯一、新增 8 话题齐全、词伙 / 中文 / 例句不重复；SONG_DAILY 恰好 30 首且包含 v3.21 新增 6 首、结构完整；EXPRESSIONS 5 组 / 44 条、新分组「讨论与收束」12 条、不重复、与 `server/seed.json` 一致、题库仍 11,469 题且范文无缺失 | 52 |
 
 **浏览器随机操作巡检（`tools/monkey_ui.js`）**：把文件注入站点页面后 `await __monkeyRun(1000)`，每轮随机执行 34 类动作并检查弹层泄漏、横向滚动、异常文本、核心 DOM、view 与偏好不变量；v3.17 扩展后覆盖 v3.2–v3.16 新功能（设置严格度/复盘模式/自动朗读保存、abort 无关的完整复盘流程 + 考官追问 + 轻练习/完整切换 + PDF 导出（桩 window.open）、话题标记、草稿保存与恢复、录音裁剪、精听逐句高亮连播、无障碍焦点 / Tab 循环 / Esc）。本轮在临时 8769 服务跑满 **1050 轮：0 问题**（34 类动作全部命中，0 控制台错误，`a11y 32 / draftFlow 15 / marks 45 / reportFlow 35 / settingsSave 23 / trimFlow 16 / intensiveFlow 38`）。
 此外，关键前端交互已通过浏览器端到端验证：离线同步/旧缓存不复活、粘贴白名单防 XSS、编辑删空即清空、搜索防抖与中文输入法、位置记忆、随机不重复、提示音、快捷键、复盘导出、历史回看与录音回放、统计与 7 天趋势、收藏、模型密钥显示隐藏与校验、口令输入、离线弹窗关闭。
@@ -500,6 +500,7 @@ speaking-site/
 - [x] v3.6 录音草稿本机缓存：IndexedDB 自动保存录音 / 转写 / 语音指标，刷新或关闭后可「恢复草稿 / 丢弃」，7 天过期、按用户隔离、生成复盘或重录后清理，恢复后录音重新保存到服务端
 - [x] v3.7 AI 考官追问：`POST /api/followup`（大模型优先，离线模板回退：Part 1/2/3 模板 + 回答关键词 + 不重复追问）；复盘页追问区块（打字机动画、中文翻译、答题提示、换一个追问、朗读追问、写入 Markdown）；新增 `test_iter14.py`（35 项）
 - [x] v3.8 话题标记：薄弱话题 / 当季新题 / 保留题标记（题目面板一键切换 + 题季下拉），状态下拉新增三类筛选与数量，话题列表显示 ⚠ / 🆕 / 📚 图标；`profile.topic_marks` 服务端校验 / 隔离 / 备份恢复；新增 `test_iter15.py`（20 项）
+- [x] v3.21 每日一听歌单扩容：`SONG_DAILY` 从 24 首扩到 30 首（新增 You've Got a Friend / Three Little Birds / Roar / Castle on the Hill / Let It Go / What Makes You Beautiful，各含推荐语 / 听法 / 3 个表达 / 搜索词），编号自动 x/30；`extras.js?v=4`；`test_extras.py` 52 项
 - [x] v3.20 高分表达与句型扩容：`EXPRESSIONS` 从 4 组 32 条扩到 5 组 44 条（新增「讨论与收束」12 条 Part 3 让步 / 举例 / 观点 / 收束句型），`seed_core.json` → `data.js` → `server/seed.json` 同步重生成，`data.js?v=3`；`test_extras.py` 扩展校验 EXPRESSIONS 与 seed 一致（46 项）
 - [x] v3.19 话题词伙扩容：`VOCAB_PACKS` 从 10 话题 × 8 扩到 18 话题 × 8（新增 工作 / 家庭 / 朋友 / 音乐 / 运动 / 购物 / 天气 / 阅读 共 64 条，144 条全库英文词伙与中文意思不重复）；菜单与文档数量同步；新增 `test_extras.py`（36 项）纳入默认回归
 - [x] v3.18 打包发布校验：`pack.py` 排除整个 `data/`（模型 / 备份 / 录音 / 数据库）、补充排除开发脚本（`build_bank.mjs / samples.mjs / p2_samples.mjs / seed_core.json / test_pack.py`），临时输出路径 `MANSHUO_PACK_OUT`；实际打出干净发布包 33 文件 / 2.6MB；新增 `test_pack.py`（53 项）
@@ -571,6 +572,7 @@ speaking-site/
 - `v2.1.0` **氛围与深度**：参考主流口语 / 听力学习产品新增四项——🎧「每日一听英文歌」（`web/extras.js` 24 首歌单按日期轮换，含推荐语、听法、3 个可朗读可收藏的表达、本周歌单、换一首与正版搜索链接，不内嵌版权音频）；🎧「逐句精听」（范文拆句、单句朗读、连播全文、盲听遮原文 / 看原文 / 再遮住、收进表达本）；⚡「60 秒快问快答」（Part 1 随机热身题、60 秒倒计时、下一题 / 跳过 / 提前结束、本地最佳纪录与破纪录庆祝）；学习报告新增「最近 12 周练习热力图」与「10 枚成就徽章」（`/api/progress` 增加 `heatmap / achievements / max_streak / answers_count / phrases_count`，离线模式本地同口径计算）；顶栏加「🎧 每日一听」胶囊按钮；`test_progress.py` 扩到 56 项
 - `v2.2.0` **全真模考 + 听歌打卡**：顶栏「🎓 模考」与菜单新增「全真模考」——按考试顺序「热身快问 3 题 → 话题卡独白 1 张 → 深度讨论 2 题」三关连练一套（共 6 题，沿用平时计时与复盘流程，标题/复盘带「🎓 全真模考 x/6」徽章，复盘主按钮变「下一关 →」），练完出「模考小结」（整套平均对照目标、完成题数、最高部分、三部分各自平均并标出最弱项与建议、每题本次得分可点回题目，可查看学习报告或再考一套）；每日一听新增「○ 今天听过了」打卡与本周歌单「已听打卡 x / 7」✓ 标记（本机按用户保存）；窄屏隐藏顶栏模考胶囊、菜单里照常进入；版本 2.2.0
 - `v3.0.0` **深度学习闭环**：① 模考记录——新增 `mock_exams` 表与 `GET/POST/DELETE /api/mocks`，模考小结自动存档（离线存本机），新增「🎓 模考记录」面板（次数 / 最高 / 最近 / 对比上次 / 最近 10 次走势 / 历次列表 / 点一条看详情与逐题得分 / 两步删除），学习报告新增「全真模考记录」区块，随备份恢复迁移并每人保留最近 100 次；② 逐句精听升级「跟读录音对比」——每句可 🎤 跟读（MediaRecorder），录完可 ▶ 我的 / 🎤 重录 / ×，和 ▶ 听 交替对比，仅当前页面不落盘，关掉自动停录音、释放麦克风与 URL，无权限有中文提示；③ 新增「📚 话题词伙」——`web/extras.js` 内置 10 个高频话题 × 8 个地道词伙与原创例句（带中文释义），入口在口语要点标签 / 高分表达 / 菜单，可朗读词伙与例句、一键把「词伙 — 中文」收进表达本；④ 每日一听新增「连续听歌 x 天 🔥」、5 天鼓励与 7 天集满奖励横幅；新增 `test_mocks.py`（33 项）
+- `v3.21.0` **每日一听歌单扩容（24 → 30 首）**：`web/extras.js` 的 `SONG_DAILY` 新增 6 首（Carole King — You've Got a Friend / Bob Marley & The Wailers — Three Little Birds / Katy Perry — Roar / Ed Sheeran — Castle on the Hill / Idina Menzel — Let It Go / One Direction — What Makes You Beautiful），每首含 `t/a/y/mood/level/theme/why/tip/phrases[3]/search`，均为事实信息 + 原创中文推荐语与表达，不内嵌版权音频；按日期轮换、本周歌单、打卡与连续天数逻辑自动适配 30 首（界面显示 x/30）；`web/index.html` `extras.js?v=4`（preload 同步）；`test_extras.py` 改为校验恰好 30 首 + 6 首新增歌曲（52 项）
 - `v3.20.0` **高分表达扩容（4 组 32 条 → 5 组 44 条）**：`tools/seed_core.json` 的 `expressions` 新增「讨论与收束」分组 12 条 Part 3 句型（让步转折 / 视情况而定 / 两面性 / 举例 / 对比 / 观点 / 因果 / 委婉 / 总结），运行 `build_bank.mjs` 与 `export_seed.mjs` 同步 `web/data.js` 与 `server/seed.json`（题库规模 45 类型 / 538 主题 / 11,469 题与范文保持不变）；`web/index.html` 的 `data.js?v=3`（含 preload）；`test_extras.py` 扩展 10 项校验 EXPRESSIONS 5 组 44 条、无重复、分组内容、与 seed.json 完全一致、notes 一致、题库规模与范文完整（46 项）
 - `v3.19.0` **话题词伙扩容（10 → 18 话题 · 80 → 144 条）**：`web/extras.js` 的 `VOCAB_PACKS` 新增 `work / family / friends / music / sport / shopping / weather / reading` 8 个高频话题 × 8 条原创词伙 + 中文释义 + 英文例句；`web/app.js` 菜单文案改为「18 个话题 · 144 个地道表达」；面板标题与简介仍动态统计 `packs.length / total`；`web/index.html` `extras.js?v=3` / `app.js?v=75`（并同步 preload）；新增 `tools/test_extras.py`（Node 沙箱执行 extras.js，校验 18×8 结构、id / 词伙 / 中文 / 例句不重复、新增 8 话题、歌单结构；36 项）
 - `v3.16.0` **首屏性能与加载体验**：`web/index.html` `#work` 内置 `.boot-skel` 首屏骨架屏（3 张 `.boot-card` + 2 块 `.boot-panel` + `.boot-hint`），`rel="preload"` 预加载 `data.js?v=2 / extras.js?v=2`，`<noscript>` 提示；`web/app.js` 新增 `BOOT_SKELETON_HTML`，`boot()` 连接期间显示同款骨架屏，`loadAI / loadProfile / loadBank` 改为 `Promise.all` 并行，启动完成后记录 `window.__bootMs` 与 `data-boot-ms`，`render()` 清除 `aria-busy`；`web/styles.css` 新增启动骨架屏样式与窄屏两列布局（第三卡隐藏）

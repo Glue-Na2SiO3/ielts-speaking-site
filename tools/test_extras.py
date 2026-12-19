@@ -93,7 +93,10 @@ check("reading 包示例：a page-turner", any(it[0] == "a page-turner" for it i
 
 # ---------------- SONG_DAILY ----------------
 print("== 每日一听 SONG_DAILY ==")
-check("SONG_DAILY 至少 24 首", len(songs) >= 24, len(songs))
+check("SONG_DAILY 恰好 30 首（v3.21 扩容 24 → 30）", len(songs) == 30, len(songs))
+song_titles = {s.get("t") for s in songs}
+for need_song in ("You've Got a Friend", "Three Little Birds", "Roar", "Castle on the Hill", "Let It Go", "What Makes You Beautiful"):
+    check(f"歌单包含新增歌曲 {need_song}", need_song in song_titles)
 bad_songs = []
 for s in songs:
     ph = s.get("phrases") or []

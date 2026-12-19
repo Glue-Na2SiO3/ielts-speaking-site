@@ -1,5 +1,5 @@
 /* 慢慢说 · 氛围与拓展内容（和 app.js 分开，方便单独维护）
- * SONG_DAILY：每日一听英文歌歌单（24 首）。只收录歌名 / 歌手 / 年份等事实信息 + 原创中文推荐语和常见表达，
+ * SONG_DAILY：每日一听英文歌歌单（30 首）。只收录歌名 / 歌手 / 年份等事实信息 + 原创中文推荐语和常见表达，
  * 不摘录受版权保护的歌词原文；歌曲音频请通过「去搜这首歌」跳转到正版平台收听。 */
 
 const SONG_DAILY = [
@@ -170,6 +170,48 @@ const SONG_DAILY = [
     tip: '搜索一个慢速演唱版本，跟着哼唱感受节奏；把 “raise a glass / old times” 用进节日或聚会类答案。',
     phrases: [['old times', '往日时光'], ['raise a glass', '举杯'], ['never forget', '永不忘记']],
     search: 'Auld Lang Syne',
+  },
+  {
+    t: "You've Got a Friend", a: 'Carole King', y: 1971, mood: '温暖', level: '入门', theme: '朋友 · 支持 · Part 1 朋友',
+    why: '语速舒缓、咬字温柔，句子结构简单重复，很适合练「朋友 / 需要帮助时谁陪着你」这类话题。',
+    tip: '听的时候留意 “winter, spring, summer or fall” 的节奏；跟读时把 “be there for someone / through thick and thin” 各造一句关于朋友的答案。',
+    phrases: [['be there for someone', '在某人需要时陪在身边'], ['through thick and thin', '同甘共苦、始终不渝'], ['all you have to do is call', '你只需要打个电话']],
+    search: "Carole King You've Got a Friend",
+  },
+  {
+    t: 'Three Little Birds', a: 'Bob Marley & The Wailers', y: 1977, mood: '轻松', level: '入门', theme: '心态 · 安慰 · Part 3 压力',
+    why: '旋律轻快、歌词短而重复，适合积累「安慰别人 / 缓解压力 / 保持乐观」的口语表达。',
+    tip: '跟着副歌轻声哼两遍找节奏；下次聊「怎么面对压力」时，用 “don\'t worry about a thing” 开头再补一个具体做法。',
+    phrases: [["don't worry about a thing", '什么都别担心'], ['every little thing is gonna be alright', '一切都会好起来的'], ['sing a sweet song', '唱一首甜美的歌']],
+    search: 'Bob Marley Three Little Birds',
+  },
+  {
+    t: 'Roar', a: 'Katy Perry', y: 2013, mood: '励志', level: '进阶', theme: '自信 · 表达 · Part 3 成长',
+    why: '节奏有力、重音明显，适合练「自信表达 / 为自己发声 / 克服困难」类话题的语气和重读。',
+    tip: '跟读时把重音放在动词和形容词上；记下 “stand up for yourself / own your voice”，用在「一次勇敢表达自己」的 Part 2 里。',
+    phrases: [['roar like a lion', '像狮子一样勇敢发声'], ['stand up for yourself', '为自己挺身而出'], ['own your voice', '勇敢表达自己的声音']],
+    search: 'Katy Perry Roar',
+  },
+  {
+    t: 'Castle on the Hill', a: 'Ed Sheeran', y: 2017, mood: '怀旧', level: '进阶', theme: '家乡 · 成长 · 回忆',
+    why: '叙事感强，大量过去时和家乡意象，适合练「家乡 / 童年 / 长大后的变化」这类 Part 2 话题。',
+    tip: '第一遍听故事线，第二遍留意过去式动词；把 “grow up in a small town / look back on my childhood” 用进你的家乡介绍。',
+    phrases: [['grow up in a small town', '在小镇长大'], ['look back on my childhood', '回望我的童年'], ['find my way back home', '找到回家的路']],
+    search: 'Ed Sheeran Castle on the Hill',
+  },
+  {
+    t: 'Let It Go', a: 'Idina Menzel', y: 2013, mood: '释放', level: '入门', theme: '改变 · 勇气 · Part 3 成长',
+    why: '歌词画面感强、情绪递进清楚，适合练「放下过去 / 做决定 / 尝试改变」类话题的语调起伏。',
+    tip: '注意副歌从压抑到释放的音量变化；把 “let it go / break through” 用在「你做过的一次重要决定」的复盘里。',
+    phrases: [['let it go', '放下、别再纠结'], ['test the limits', '挑战极限'], ['break through', '突破、冲破阻碍']],
+    search: 'Idina Menzel Let It Go',
+  },
+  {
+    t: 'What Makes You Beautiful', a: 'One Direction', y: 2011, mood: '轻快', level: '入门', theme: '自信 · 性格与外貌 · Part 1 人物',
+    why: '节奏明快、歌词日常，适合练「描述一个人 / 自信 / 第一印象」这类 Part 1 与 Part 2 人物题。',
+    tip: '跟读时注意轻快的连读；把 “light up my world / beautiful inside and out” 用来形容一个让你印象深刻的朋友。',
+    phrases: [['light up my world', '照亮我的世界'], ['beautiful inside and out', '内外兼美'], ["don't know you're beautiful", '不知道自己有多美']],
+    search: 'One Direction What Makes You Beautiful',
   },
 ];
 
