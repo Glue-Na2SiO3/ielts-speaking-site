@@ -6674,6 +6674,29 @@ function focusTopicById(id, part) {
   return true;
 }
 
+/* v3.36：导入面板「填入示例 JSON」用的双示例（part 1 快问 + part 2 话题卡），只填充不直接导入 */
+const BANK_IMPORT_SAMPLE = {
+  topics: [
+    {
+      part: 1,
+      name: '示例：我的专业',
+      en: 'My Major',
+      questions: [
+        { zh: '你为什么选这个专业？', en: 'Why did you choose your major?', sample: 'I chose it mainly because I have always been curious about how things work, and the courses let me build real projects step by step.' },
+        { zh: '你觉得这个专业最难的地方是什么？', en: 'What is the hardest part of your major?', sample: 'The hardest part is probably the group projects, because everyone has a different schedule and we have to communicate clearly to finish on time.' }
+      ]
+    },
+    {
+      part: 2,
+      name: '示例：一次难忘的旅行',
+      en: 'A memorable trip',
+      cue: 'Describe a trip you will never forget.',
+      bullets: ['where you went', 'who you went with', 'what you did there', 'why it was memorable'],
+      sample: "I'd like to talk about a trip to Hangzhou with my parents last autumn. We walked around West Lake, tried local tea and watched the sunset. It was memorable because I had not travelled with my parents for years, and we really slowed down and enjoyed each other's company."
+    }
+  ]
+};
+
 function renderBank() {
   const box = document.getElementById('bankModal');
   const mine = BANK.length;
@@ -6698,6 +6721,7 @@ function renderBank() {
 
       <div class="ai-foot" style="margin-top:12px">
         <button class="ai-btn" id="bkTpl" type="button">下载模板</button>
+        <button class="ai-btn" id="bkSample" type="button" title="把 part 1 快问 + part 2 话题卡示例填进下方输入框，先看预览再点「导入」">填入示例 JSON</button>
         <button class="ai-btn" id="bkExport" type="button">导出我的题库</button>
         <button class="ai-btn" id="bkFile" type="button">选文件导入</button>
         <input type="file" id="bkFileInput" accept=".json" style="display:none">
@@ -6794,6 +6818,13 @@ function renderBank() {
       downloadJSON(d, '慢慢说-题库模板.json');
       status('模板已下载', 'ok');
     } catch (e) { status('下载失败：' + e.message, 'err'); }
+  };
+
+  $b('bkSample').onclick = () => {
+    $b('bkText').value = JSON.stringify(BANK_IMPORT_SAMPLE, null, 2);
+    updatePreview();
+    status('已填入示例 JSON：确认上方预览无误后，点「导入」才会真正加入题库', 'ok');
+    try { $b('bkText').focus(); $b('bkText').setSelectionRange(0, 0); $b('bkText').scrollTop = 0; } catch (e) {}
   };
 
   $b('bkExport').onclick = async () => {
