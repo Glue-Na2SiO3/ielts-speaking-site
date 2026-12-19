@@ -284,7 +284,7 @@ function showTokenPrompt(message) {
     </div>
     ${message ? `<div class="login-msg">${esc(message)}</div>` : ''}
     <div class="login-new">
-      <input id="accessTokenInput" type="password" autocomplete="off" placeholder="输入访问口令">
+      <input id="accessTokenInput" type="password" autocomplete="off" placeholder="输入访问口令" aria-label="访问口令">
       <button class="login-create" id="tokenSaveBtn" type="button">进入</button>
     </div>
     <div class="login-foot">口令只保存在这台浏览器里，之后每次请求自动携带；想换口令重新打开页面输入即可。</div>`;
@@ -375,7 +375,7 @@ async function showLogin(message) {
         </div>`).join('') : '<div class="login-empty">还没有用户，先建一个吧</div>'}
     </div>
     <div class="login-new">
-      <input id="newUserName" maxlength="20" placeholder="新用户的名字，比如 小魏">
+      <input id="newUserName" maxlength="20" placeholder="新用户的名字，比如 小魏" aria-label="新用户的名字（最多 20 个字）">
       <button class="login-create" id="newUserBtn" type="button">新建用户</button>
     </div>
     <div class="login-foot">每人一份独立记录：答案、复盘、自建题库、考试日期都分开。注销会把那个人的东西全部删掉，删了拿不回来。</div>`;
@@ -2018,7 +2018,7 @@ function topicMarkRowHTML(topicId) {
     <span class="mark-label">话题标记</span>
     <button class="mark-chip weak${weak ? ' on' : ''}" id="weakBtn" type="button" title="标为薄弱话题后，可在左侧「全部状态」里只看薄弱话题">${weak ? '⚠ 已标薄弱' : '⚠ 标为薄弱'}</button>
     <label class="mark-season">题季
-      <select id="seasonSel" title="标记当季新题 / 保留题（只影响你的筛选，不改题库）">
+      <select id="seasonSel" title="标记当季新题 / 保留题（只影响你的筛选，不改题库）" aria-label="题季标记（未标记 / 当季新题 / 保留题）">
         <option value="" ${season === '' ? 'selected' : ''}>未标记</option>
         <option value="new" ${season === 'new' ? 'selected' : ''}>🆕 当季新题</option>
         <option value="keep" ${season === 'keep' ? 'selected' : ''}>📚 保留题</option>
@@ -2135,7 +2135,7 @@ function renderPracticeView() {
   filters.innerHTML = `
     <label class="search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
-      <input id="searchInput" placeholder="搜索话题、题目或我的答案…" value="${esc(state.search)}" />
+      <input id="searchInput" placeholder="搜索话题、题目或我的答案…" value="${esc(state.search)}" aria-label="搜索话题、题目或我的答案" />
       ${state.search ? '<button class="search-clear" id="searchClear" type="button" title="清空搜索">×</button>' : ''}
     </label>
     <div class="selects">
@@ -3691,7 +3691,7 @@ function renderPracticeModal() {
         <div id="draftBanner" class="draft-banner" style="display:none"></div>
         ${p.p2 ? `<details class="p2-prep" ${p2NoteGet(p.topic.id, p.qi) ? 'open' : ''}>
           <summary aria-controls="p2Notes" title="Enter / 空格 展开或收起草稿纸">📝 先写关键词提纲（草稿纸 · 不评分，只存在本机）</summary>
-          <textarea id="p2Notes" spellcheck="false" maxlength="1500" placeholder="只写关键词：When · who · what happened · how I felt…">${esc(p2NoteGet(p.topic.id, p.qi))}</textarea>
+          <textarea id="p2Notes" spellcheck="false" maxlength="1500" placeholder="只写关键词：When · who · what happened · how I felt…" aria-label="Part 2 关键词提纲草稿">${esc(p2NoteGet(p.topic.id, p.qi))}</textarea>
         </details>` : ''}
         <div class="rec-row">
           <button class="btn primary" id="startBtn">开始计时并录音</button>
@@ -3729,7 +3729,7 @@ function renderPracticeModal() {
         <div class="rec-row">${p.phase === 'prep' ? '<span style="font-size:11px;color:var(--ink-3)">先想一下，准备好就开始，不录准备时间</span>' : (p.micFailed ? '<span style="font-size:11px;color:var(--clay)">麦克风没开，作答照常计时，待会儿手动输入</span>' : '<span class="rec-dot"></span><span style="font-size:11px;color:var(--ink-3)">正在录音</span>')}</div>
         ${p.p2 ? `<div class="p2-notes${p.phase === 'speak' ? ' compact' : ''}">
           <div class="p2-notes-head"><span>📝 草稿纸 · 关键词提纲</span><small>${p.phase === 'prep' ? '不评分，只存在本机；说话时可以看着' : '看着提纲说，别照着念整句'}</small></div>
-          <textarea id="p2Notes" spellcheck="false" maxlength="1500" placeholder="When · who · what happened · how I felt…">${esc(p2NoteGet(p.topic.id, p.qi))}</textarea>
+          <textarea id="p2Notes" spellcheck="false" maxlength="1500" placeholder="When · who · what happened · how I felt…" aria-label="Part 2 关键词提纲草稿">${esc(p2NoteGet(p.topic.id, p.qi))}</textarea>
           <div class="p2-notes-foot" id="p2NotesCount">${p2NoteGet(p.topic.id, p.qi).trim() ? '已自动保存 · ' + p2NoteGet(p.topic.id, p.qi).trim().split(/\s+/).length + ' 个词' : '边写边自动保存，下次练这张卡还在'}</div>
         </div>` : ''}
         <div class="rec-row">
@@ -3788,7 +3788,7 @@ function renderPracticeModal() {
           </div>
         </details>`;
         })() : ''}
-        <textarea id="saidText" placeholder="Type what you said..." style="width:100%;min-height:150px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);padding:12px 14px;font-family:Georgia,serif;font-size:14px;line-height:1.9;outline:none;resize:vertical"></textarea>
+        <textarea id="saidText" placeholder="Type what you said..." aria-label="把你刚才说的内容写下来" style="width:100%;min-height:150px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);padding:12px 14px;font-family:Georgia,serif;font-size:14px;line-height:1.9;outline:none;resize:vertical"></textarea>
         <div class="hint-line" id="asrHint" style="margin-top:8px">${p.audioBlob ? '录音已就绪' : (p.micFailed ? '麦克风没开，这次手写也可以' : '本次没有录音，可直接输入')}</div>
         <div class="hint-line draft-status" id="draftStatus">${p.draftSavedAt ? '草稿已自动保存 ' + fmtClock(p.draftSavedAt) + ' · 刷新或关掉后可恢复' : ''}</div>
         <div class="rec-row">
@@ -5141,13 +5141,13 @@ function renderAI() {
 
       <div class="ai-field">
         <label>模型服务商</label>
-        <select id="aiProvider">${opts}</select>
+        <select id="aiProvider" aria-label="模型服务商">${opts}</select>
       </div>
 
       <div class="ai-field">
         <label>API Key ${c.has_key ? `<span class="hint" style="display:inline">（已保存 ${c.key_hint}，留空表示不修改）</span>` : ''}</label>
         <div class="ai-key-row">
-          <input id="aiKey" type="password" autocomplete="off" placeholder="${c.has_key ? '不填则保留原来的密钥' : 'sk-...'}">
+          <input id="aiKey" type="password" autocomplete="off" placeholder="${c.has_key ? '不填则保留原来的密钥' : 'sk-...'}" aria-label="API Key（只保存在本机，留空表示不修改）">
           <button class="ai-btn" id="aiKeyToggle" type="button">显示</button>
           <button class="ai-btn" id="aiClearKey" type="button">清空</button>
         </div>
@@ -5156,11 +5156,11 @@ function renderAI() {
       <div class="ai-grid2">
         <div class="ai-field">
           <label>Base URL</label>
-          <input id="aiBase" value="${c.base_url || ''}" placeholder="https://api.deepseek.com/v1">
+          <input id="aiBase" value="${c.base_url || ''}" placeholder="https://api.deepseek.com/v1" aria-label="API Base URL">
         </div>
         <div class="ai-field">
           <label>模型名</label>
-          <input id="aiModel" value="${c.model || ''}" placeholder="deepseek-chat" list="aiModelList">
+          <input id="aiModel" value="${c.model || ''}" placeholder="deepseek-chat" list="aiModelList" aria-label="模型名">
           <datalist id="aiModelList">${(c.model_options || []).map(m => `<option value="${m}">`).join('')}</datalist>
         </div>
       </div>
@@ -5172,7 +5172,7 @@ function renderAI() {
       </div>
       <div class="ai-field">
         <label>转写方式</label>
-        <select id="aiAsrMode">
+        <select id="aiAsrMode" aria-label="语音转写方式">
           <option value="off" ${c.asr_mode === 'off' ? 'selected' : ''}>关闭（说完自己打字）</option>
           <option value="local" ${c.asr_mode === 'local' ? 'selected' : ''}>本地离线 · 免费、不要 Key、录音不出本机</option>
           <option value="cloud" ${c.asr_mode === 'cloud' ? 'selected' : ''}>云端 API（OpenAI 兼容）</option>
@@ -5183,16 +5183,16 @@ function renderAI() {
         <div class="ai-grid2">
           <div class="ai-field">
             <label>转写接口 Base URL</label>
-            <input id="aiAsrBase" value="${c.asr_base_url || ''}" placeholder="留空则用上面的 Base URL">
+            <input id="aiAsrBase" value="${c.asr_base_url || ''}" placeholder="留空则用上面的 Base URL" aria-label="转写接口 Base URL">
           </div>
           <div class="ai-field">
             <label>转写模型</label>
-            <input id="aiAsrModel" value="${c.asr_model || 'whisper-1'}">
+            <input id="aiAsrModel" value="${c.asr_model || 'whisper-1'}" aria-label="转写模型名">
           </div>
         </div>
         <div class="ai-field">
           <label>转写 Key ${c.asr_has_key ? '（已保存，留空表示不修改）' : ''}</label>
-          <input id="aiAsrKey" type="password" autocomplete="off" placeholder="留空则复用上面的 API Key">
+          <input id="aiAsrKey" type="password" autocomplete="off" placeholder="留空则复用上面的 API Key" aria-label="转写 Key（留空则复用上面的 API Key）">
           <div class="hint">DeepSeek / 豆包 / 通义 都没有 OpenAI 兼容的转写接口。要云端就用：硅基流动 <b>https://api.siliconflow.cn/v1</b> + <b>FunAudioLLM/SenseVoiceSmall</b>，或 Groq <b>https://api.groq.com/openai/v1</b> + <b>whisper-large-v3</b>。</div>
         </div>
       </div>
@@ -5442,30 +5442,30 @@ function renderSettings() {
       <div class="ai-grid2">
         <div class="ai-field">
           <label>我的称呼</label>
-          <input id="setName" type="text" maxlength="20" value="${esc(ME ? ME.name : '')}" placeholder="比如 小魏">
+          <input id="setName" type="text" maxlength="20" value="${esc(ME ? ME.name : '')}" placeholder="比如 小魏" aria-label="我的称呼（最多 20 个字）">
         </div>
         <div class="ai-field">
           <label>考试日期</label>
-          <input id="setExam" type="date" value="${PROF.exam_date || ''}">
+          <input id="setExam" type="date" value="${PROF.exam_date || ''}" aria-label="考试日期">
         </div>
         <div class="ai-field">
           <label>目标分数</label>
-          <select id="setBand">${bands.map(b => `<option value="${b}" ${Number(PROF.target_band) === b ? 'selected' : ''}>${b.toFixed(1)}</option>`).join('')}</select>
+          <select id="setBand" aria-label="目标分数">${bands.map(b => `<option value="${b}" ${Number(PROF.target_band) === b ? 'selected' : ''}>${b.toFixed(1)}</option>`).join('')}</select>
         </div>
         <div class="ai-field">
           <label>每天目标（题）</label>
-          <select id="setGoal">${goals.map(g => `<option value="${g}" ${Number(PROF.daily_goal) === g ? 'selected' : ''}>${g} 题</option>`).join('')}</select>
+          <select id="setGoal" aria-label="每天目标题数">${goals.map(g => `<option value="${g}" ${Number(PROF.daily_goal) === g ? 'selected' : ''}>${g} 题</option>`).join('')}</select>
         </div>
         <div class="ai-field">
           <label>复盘显示模式</label>
-          <select id="setReviewMode" title="完整评估报告包含逐句诊断、高分替换、逻辑优化、发音预估、考官追问等；轻练习快速点评只保留总分、四维与核心点评">
+          <select id="setReviewMode" aria-label="复盘显示模式" title="完整评估报告包含逐句诊断、高分替换、逻辑优化、发音预估、考官追问等；轻练习快速点评只保留总分、四维与核心点评">
             <option value="full" ${(PROF.review_mode || 'full') === 'full' ? 'selected' : ''}>📋 完整评估报告</option>
             <option value="quick" ${PROF.review_mode === 'quick' ? 'selected' : ''}>⚡ 轻练习快速点评</option>
           </select>
         </div>
         <div class="ai-field">
           <label>打分严格度</label>
-          <select id="setStrict" title="只影响复盘评分：宽松整体 +0.4，严格整体 −0.4（本地规则）；大模型也会按对应口吻点评">
+          <select id="setStrict" aria-label="打分严格度" title="只影响复盘评分：宽松整体 +0.4，严格整体 −0.4（本地规则）；大模型也会按对应口吻点评">
             <option value="lenient" ${PROF.scoring_strict === 'lenient' ? 'selected' : ''}>宽松 · 多鼓励（+0.4）</option>
             <option value="standard" ${(PROF.scoring_strict || 'standard') === 'standard' ? 'selected' : ''}>标准 · 贴近官方</option>
             <option value="strict" ${PROF.scoring_strict === 'strict' ? 'selected' : ''}>严格 · 专挑毛病（−0.4）</option>
@@ -5514,11 +5514,11 @@ function renderSettings() {
       <div class="ai-grid2" style="margin-top:10px">
         <div class="ai-field">
           <label>语速</label>
-          <select id="setVoiceRate">${(VOICE_RATES.some(r => Math.abs(r.v - vp.rate) < 0.03) ? VOICE_RATES : VOICE_RATES.concat([{ v: vp.rate, name: '当前 ' + vp.rate + '×' }])).map(r => `<option value="${r.v}" ${Math.abs(r.v - vp.rate) < 0.03 ? 'selected' : ''}>${r.name}</option>`).join('')}</select>
+          <select id="setVoiceRate" aria-label="朗读语速">${(VOICE_RATES.some(r => Math.abs(r.v - vp.rate) < 0.03) ? VOICE_RATES : VOICE_RATES.concat([{ v: vp.rate, name: '当前 ' + vp.rate + '×' }])).map(r => `<option value="${r.v}" ${Math.abs(r.v - vp.rate) < 0.03 ? 'selected' : ''}>${r.name}</option>`).join('')}</select>
         </div>
         <div class="ai-field">
           <label>具体系统音色（可选）</label>
-          <select id="setVoiceName"></select>
+          <select id="setVoiceName" aria-label="具体系统音色（可选）"></select>
         </div>
       </div>
       <div class="hint" id="voiceHint" style="margin-top:6px"></div>
@@ -5529,7 +5529,7 @@ function renderSettings() {
       <div class="navname-grid">
         ${NAV.map(n => `<label class="navname-field">
           <span class="navname-orig"><em>${n.num}</em>${esc(n.title)}</span>
-          <input data-nav="${n.id}" type="text" maxlength="12" value="${esc(customNames[n.id] || '')}" placeholder="${esc(n.title)}" autocomplete="off">
+          <input data-nav="${n.id}" type="text" maxlength="12" value="${esc(customNames[n.id] || '')}" placeholder="${esc(n.title)}" autocomplete="off" aria-label="自定义导航名字：${esc(n.title)}">
         </label>`).join('')}
       </div>
 
@@ -5538,7 +5538,7 @@ function renderSettings() {
       <div class="ai-foot" style="margin-top:0">
         <button class="ai-btn" id="backupBtn" type="button">导出我的数据（JSON）</button>
         <button class="ai-btn" id="restoreBtn" type="button">从备份恢复</button>
-        <input type="file" id="restoreFile" accept=".json" style="display:none">
+        <input type="file" id="restoreFile" accept=".json" style="display:none" aria-label="选择备份 JSON 文件">
         <button class="ai-btn" id="clearPracticeBtn" type="button" style="color:#B4593F" title="清空答案、复盘、录音、收藏、表达本、模考记录，保留账号、设置与自建题库">清空我的练习记录</button>
       </div>
       <div class="hint">导出的是答案 + 历史复盘（含逐句诊断 / 发音预估 / 考官追问）+ 收藏 + 表达本 + <b>模考记录</b> + 设置，换电脑或重装后能恢复。录音文件不包含在内。「清空我的练习记录」会删除答案、历史复盘、录音、收藏、表达本和模考记录，<b>保留账号、设置与自建题库</b>，删了拿不回来（建议先导出备份或先点底部「导出我的数据」）。</div>
@@ -5966,7 +5966,7 @@ function renderPhrasesSheet() {
     <span id="phrasesSheetMark" style="display:none"></span>
     <p class="ai-lead">复盘里的「可背版本」「示范答案」「高分表达」「话题词伙」「每日一听」里点 ＋ 收进来的好句都在这里。点句子或「▶ 朗读」用你选好的朗读音色念一遍，考前翻一翻特别有用；在线时跟着账号走，也随备份一起迁移。</p>
     <div class="ph-add">
-      <input id="phInput" type="text" maxlength="1200" placeholder="也可以手动贴一句好句或自己写的金句…" autocomplete="off">
+      <input id="phInput" type="text" maxlength="1200" placeholder="也可以手动贴一句好句或自己写的金句…" autocomplete="off" aria-label="手动添加一句好句">
       <button class="btn primary mini" id="phAddBtn" type="button">＋ 收藏</button>
     </div>
     ${list.length ? `
@@ -6760,13 +6760,13 @@ function renderBank() {
         <button class="ai-btn" id="bkSample" type="button" title="把 part 1 快问 + part 2 话题卡示例填进下方输入框，先看预览再点「导入」">填入示例 JSON</button>
         <button class="ai-btn" id="bkExport" type="button">导出我的题库</button>
         <button class="ai-btn" id="bkFile" type="button">选文件导入</button>
-        <input type="file" id="bkFileInput" accept=".json" style="display:none">
+        <input type="file" id="bkFileInput" accept=".json" style="display:none" aria-label="选择题库 JSON 文件">
         <span class="ai-status" id="bkStatus"></span>
       </div>
 
       <div class="ai-field" style="margin-top:14px">
         <label>或者直接粘贴 JSON（格式见模板）</label>
-        <textarea id="bkText" spellcheck="false" placeholder='{"topics":[{"part":1,"name":"我的专业","questions":[{"zh":"你为什么选这个专业？","sample":"I chose it because ..."}]}]}' style="width:100%;min-height:130px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);padding:10px 12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.7;outline:none;resize:vertical"></textarea>
+        <textarea id="bkText" spellcheck="false" placeholder='{"topics":[{"part":1,"name":"我的专业","questions":[{"zh":"你为什么选这个专业？","sample":"I chose it because ..."}]}]}' aria-label="粘贴或编辑题库 JSON" style="width:100%;min-height:130px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);padding:10px 12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.7;outline:none;resize:vertical"></textarea>
       </div>
       <div class="bk-preview" id="bkPreview">粘贴 JSON 或选文件后，这里会实时显示每个主题将归到哪个分类。</div>
       <div class="ai-foot" style="margin-top:8px">
