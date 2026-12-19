@@ -172,3 +172,138 @@ const SONG_DAILY = [
     search: 'Auld Lang Syne',
   },
 ];
+
+/* 话题词伙包：10 个口语高频话题 × 8 个地道搭配 / 常用句，每条 = [英文词伙或句式, 中文意思, 英文例句]
+ * 句式与例句均为原创学习素材；在「口语要点 / 高分表达」页或菜单里打开「话题词伙」 */
+const VOCAB_PACKS = [
+  {
+    id: "people", icon: "🧑‍🤝‍🧑", name: "人物 · 描述一个人", tag: "Part 1 / 2 / 3",
+    items: [
+      ["a people person", "善于交际、很会和人打交道的人", "My cousin is a real people person — she can chat with anyone at a party."],
+      ["have a good sense of humour", "很有幽默感", "My roommate has a great sense of humour, so there is never a dull moment with him."],
+      ["down-to-earth", "接地气、不摆架子", "Our new teacher is very down-to-earth and easy to talk to."],
+      ["go out of one's way to help", "特意、不嫌麻烦地帮助别人", "My neighbour always goes out of her way to help when someone is in trouble."],
+      ["someone you can count on", "靠得住的人", "When I need advice, he is the first person I call because he is someone I can count on."],
+      ["a role model", "榜样", "My grandfather is a role model for me because he stayed calm through hard times."],
+      ["hard-working and determined", "勤奋又有决心", "She is hard-working and determined, and she never gives up on a difficult task."],
+      ["have a lot in common", "有很多共同点", "I get on well with my deskmate because we have a lot in common."]
+    ]
+  },
+  {
+    id: "places", icon: "🏙️", name: "地点 · 城市与角落", tag: "Part 1 / 2 / 3",
+    items: [
+      ["a bustling city centre", "熙熙攘攘的市中心", "The bustling city centre is always full of shoppers, office workers and tourists."],
+      ["a quiet neighbourhood", "安静的街区", "I grew up in a quiet neighbourhood where everyone knew each other by name."],
+      ["within walking distance", "步行就能到", "My flat is within walking distance of the library and a small supermarket."],
+      ["a lively atmosphere", "热闹有活力的氛围", "The night market has such a lively atmosphere that you never want to leave."],
+      ["be well connected", "交通便利、四通八达", "The town is well connected by train and bus, so getting around is easy."],
+      ["a hidden gem", "宝藏小众地点", "That little tea house by the river is a real hidden gem — few tourists know about it."],
+      ["give you a sense of history", "让人感受到历史感", "Walking along the ancient city wall gives you a real sense of history."],
+      ["a place to unwind", "放松身心的地方", "For me, the park beside the lake is the perfect place to unwind after a busy week."]
+    ]
+  },
+  {
+    id: "daily", icon: "☕", name: "日常 · 习惯与作息", tag: "Part 1 / 2",
+    items: [
+      ["stick to a routine", "坚持一套作息", "I try to stick to a routine: breakfast at seven, study until noon, exercise in the evening."],
+      ["get an early night", "早点睡", "When I feel tired, I get an early night and usually feel much better the next day."],
+      ["catch up on sleep", "补觉", "I often catch up on sleep at the weekend by staying in bed until nine."],
+      ["a creature of habit", "习惯成自然的人", "My father is a creature of habit — he has the same breakfast every single morning."],
+      ["make the most of my time", "充分利用时间", "I use the bus ride to make the most of my time and review English words."],
+      ["cut down on screen time", "减少看屏幕的时间", "Lately I have been trying to cut down on screen time before bed."],
+      ["keep things simple", "把生活过得简单", "I like to keep things simple: a short to-do list and a quiet evening walk."],
+      ["a good work-life balance", "良好的工作生活平衡", "Even as a student, I try to keep a good work-life balance."]
+    ]
+  },
+  {
+    id: "study", icon: "📚", name: "学习 · 工作与成长", tag: "Part 1 / 2 / 3",
+    items: [
+      ["keep up with my studies", "跟上学习进度", "I take notes in every class so that I can keep up with my studies during exam weeks."],
+      ["hands-on experience", "实践经验", "An internship would give me hands-on experience that textbooks cannot offer."],
+      ["think on my feet", "临场快速思考", "Group discussions taught me to think on my feet and defend my ideas politely."],
+      ["get the hang of something", "掌握窍门、上手", "It took me a week to get the hang of writing essays in English."],
+      ["meet a tight deadline", "赶在很紧的截止日期前完成", "Working in a team taught me how to stay calm and meet a tight deadline."],
+      ["take on more responsibility", "承担更多责任", "After the internship, my manager let me take on more responsibility."],
+      ["expand my horizons", "拓宽视野", "Studying abroad is a great way to expand my horizons and become more independent."],
+      ["step out of my comfort zone", "走出舒适区", "Choosing the advanced course pushed me to step out of my comfort zone."]
+    ]
+  },
+  {
+    id: "tech", icon: "📱", name: "科技 · 网络与媒体", tag: "Part 1 / 2 / 3",
+    items: [
+      ["stay connected with", "与……保持联系", "Video calls help me stay connected with friends who live in other cities."],
+      ["scroll through my feed", "刷动态", "I often scroll through my feed for a few minutes and then wonder where an hour went."],
+      ["keep my data secure", "保护数据安全", "It is important to set strong passwords and keep my data secure online."],
+      ["hold people's attention", "抓住人们的注意力", "Short videos are popular because they hold people's attention within seconds."],
+      ["rely heavily on smartphones", "高度依赖手机", "Young people today rely heavily on smartphones for maps, payments and news."],
+      ["filter out fake news", "过滤虚假新闻", "We need to check the source carefully and filter out fake news."],
+      ["save time and energy", "节省时间和精力", "Online banking saves me a lot of time and energy every month."],
+      ["face-to-face communication", "面对面交流", "No app can fully replace face-to-face communication when it comes to friendship."]
+    ]
+  },
+  {
+    id: "nature", icon: "🌿", name: "自然 · 环境与可持续", tag: "Part 2 / 3",
+    items: [
+      ["a breathtaking view", "令人惊叹的景色", "From the top of the hill, we enjoyed a breathtaking view over the whole valley."],
+      ["get some fresh air", "呼吸新鲜空气", "I go for a walk by the river after dinner just to get some fresh air."],
+      ["a green space in the city", "城市里的一片绿地", "Small parks are valuable because they offer a green space in the city."],
+      ["raise environmental awareness", "提高环保意识", "Documentaries and school lessons both help raise environmental awareness."],
+      ["cut down on plastic waste", "减少塑料垃圾", "Many cafés now offer discounts if you bring a cup to cut down on plastic waste."],
+      ["rely on renewable energy", "依靠可再生能源", "More and more countries are choosing to rely on renewable energy such as wind and solar power."],
+      ["protect the ecosystem", "保护生态系统", "Protecting the local wetland is important because a healthy ecosystem supports many birds."],
+      ["take public transport", "乘坐公共交通", "If more people take public transport, air quality in the city will improve."]
+    ]
+  },
+  {
+    id: "travel", icon: "✈️", name: "旅行 · 假期与见闻", tag: "Part 1 / 2 / 3",
+    items: [
+      ["a once-in-a-lifetime trip", "一生难忘的旅行", "Seeing the sunrise on the mountain was a once-in-a-lifetime trip for me."],
+      ["explore off the beaten track", "探索小众路线", "We hired a local guide to explore off the beaten track and visit small villages."],
+      ["sample local food", "品尝当地美食", "The best part of travelling is sampling local food at a busy night market."],
+      ["soak up the atmosphere", "沉浸在当地氛围里", "I loved sitting in a small café and soaking up the atmosphere of the old town."],
+      ["get away from it all", "远离一切、彻底放松", "A short trip to the mountains helped me get away from it all for a few days."],
+      ["travel on a tight budget", "穷游、预算很紧地旅行", "As students, we travelled on a tight budget and stayed in cheap guesthouses."],
+      ["breathtaking scenery", "令人赞叹的风景", "The train ride along the coast offers breathtaking scenery at every turn."],
+      ["broaden my perspective", "拓宽视野、增长见识", "Travelling to new places has broadened my perspective on how other people live."]
+    ]
+  },
+  {
+    id: "food", icon: "🥗", name: "食物 · 健康与生活方式", tag: "Part 1 / 2 / 3",
+    items: [
+      ["home-cooked food", "家常菜、自己做的饭", "I prefer home-cooked food because it is cheaper and I know exactly what goes into it."],
+      ["a balanced diet", "均衡的饮食", "Eating a balanced diet with plenty of vegetables keeps me energetic all day."],
+      ["have a sweet tooth", "爱吃甜食", "I have a sweet tooth, so I have to be careful not to eat too many desserts."],
+      ["rich in vitamins", "富含维生素", "Fresh fruit and vegetables are rich in vitamins and fibre."],
+      ["cut down on sugar", "少吃糖", "Since last year I have been cutting down on sugar and drinking more water."],
+      ["high in calories", "热量很高", "Fried snacks are high in calories, so I only have them once in a while."],
+      ["build up my strength", "增强体力", "Regular swimming has helped me build up my strength and sleep better."],
+      ["a picky eater", "挑食的人", "I used to be a picky eater, but travelling made me more open to new dishes."]
+    ]
+  },
+  {
+    id: "feelings", icon: "💬", name: "情感 · 人际与沟通", tag: "Part 1 / 2 / 3",
+    items: [
+      ["get along with someone", "和某人相处融洽", "I get along with my flatmates because we respect each other's space."],
+      ["have a heart-to-heart talk", "促膝谈心、坦诚交流", "After a long heart-to-heart talk, we finally understood each other's point of view."],
+      ["see eye to eye", "看法一致", "My parents and I don't always see eye to eye, but we have learned to listen."],
+      ["feel under pressure", "感到有压力", "Many students feel under pressure before exams, and talking to friends really helps."],
+      ["cheer someone up", "让某人振作起来", "A funny video or a cup of tea is often enough to cheer me up."],
+      ["put yourself in someone's shoes", "换位思考", "Before judging others, it is always wise to put yourself in their shoes."],
+      ["build trust", "建立信任", "Sharing small secrets and keeping promises is how you build trust with a friend."],
+      ["drift apart", "渐渐疏远", "Old classmates sometimes drift apart after graduation, but true friends stay in touch."]
+    ]
+  },
+  {
+    id: "society", icon: "🌏", name: "社会 · 文化与观点", tag: "Part 3",
+    items: [
+      ["raise public awareness", "提高公众意识", "Campaigns on social media can raise public awareness of mental health."],
+      ["bridge the gap between", "弥合……之间的差距", "Free online courses can help bridge the gap between urban and rural students."],
+      ["a sense of belonging", "归属感", "Community events give new residents a stronger sense of belonging."],
+      ["pass down from generation to generation", "代代相传", "These paper-cutting skills have been passed down from generation to generation."],
+      ["keep traditions alive", "让传统延续下去", "Festivals and family dinners are a simple way to keep traditions alive."],
+      ["strike a balance between", "在……之间取得平衡", "Cities need to strike a balance between economic growth and environmental protection."],
+      ["a hot topic of discussion", "热议话题", "Online education has become a hot topic of discussion among parents and teachers."],
+      ["have both pros and cons", "有利也有弊", "Living alone has both pros and cons: you get freedom, but you may also feel lonely."]
+    ]
+  }
+];

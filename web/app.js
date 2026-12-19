@@ -1162,10 +1162,16 @@ function todayItemsList() {
   return Object.values(map).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
 }
 
+let intensiveCleanup = null;   // 逐句精听面板关闭时要做的清理（停录音、释放麦克风与录音 URL）
+function cleanupIntensive() {
+  if (intensiveCleanup) { try { intensiveCleanup(); } catch (e) {} intensiveCleanup = null; }
+}
+
 function closeReportSheet() {
   const ov = document.getElementById('sheetOverlay');
   if (ov) ov.classList.remove('show');
   stopSpeak(true);
+  cleanupIntensive();
   stopSpeedTimer();
   speedGame = null;
 }
@@ -1187,6 +1193,7 @@ function sheetShell(title, badge, inner) {
 
 function openTodaySheet() {
   stopSpeak(true);
+  cleanupIntensive();
   const ts = todayStats();
   const items = todayItemsList();
   const target = ts.goal > 0 ? ts.goal : Math.max(items.length, 1);
@@ -1341,16 +1348,20 @@ function buildLocalProgress() {
   };
 }
 
-function openProgressSheet() {
+async function openProgressSheet() {
   stopSpeak(true);
+  cleanupIntensive();
   sheetShell('📊 学习报告', '正在统计…', '<div class="sheet-empty"><div class="sheet-empty-ic">⏳</div><b>正在整理你的练习记录…</b></div>');
-  if (!API.on) { renderProgressSheet(buildLocalProgress(), true); return; }
-  apiGet('/api/progress')
-    .then(d => renderProgressSheet(d || buildLocalProgress(), false))
-    .catch(() => renderProgressSheet(buildLocalProgress(), true));
+  if (mockSavePromise) { try { await mockSavePromise; } catch (e) {} }
+  if (!API.on) { renderProgressSheet(buildLocalProgress(), true, localMocksGet()); return; }
+  Promise.all([
+    apiGet('/api/progress'),
+    apiGet('/api/mocks?limit=20').catch(() => ({ mocks: [] })),
+  ]).then(([d, md]) => renderProgressSheet(d || buildLocalProgress(), false, (md && Array.isArray(md.mocks)) ? md.mocks : []))
+    .catch(() => renderProgressSheet(buildLocalProgress(), true, localMocksGet()));
 }
 
-function renderProgressSheet(data, offline) {
+function renderProgressSheet(data, offline, mocks) {
   const ts = todayStats();
   const avg = data.avg_total != null ? Number(data.avg_total).toFixed(1) : '—';
   const best = data.best_total != null ? Number(data.best_total).toFixed(1) : '—';
@@ -1367,6 +1378,7 @@ function renderProgressSheet(data, offline) {
   const weak = Array.isArray(data.weak) ? data.weak : [];
   const heat = data.heatmap && Array.isArray(data.heatmap.days) ? data.heatmap : null;
   const achs = Array.isArray(data.achievements) ? data.achievements : [];
+  const mockList = Array.isArray(mocks) ? mocks : [];
   const doneToday = ts.goal > 0 && ts.practiced >= ts.goal;
 
   let html = `
@@ -1446,6 +1458,32 @@ function renderProgressSheet(data, offline) {
         </div>
       </div>`;
     }
+    if (mockList.length) {
+      const mAvgs = mockList.map(m => Number(m.avg) || 0);
+      const mBest = Math.max(...mAvgs);
+      const mRecent = mAvgs.slice(0, 8).reverse();
+      const mTop = Math.min(9, Math.max(7, Math.ceil((mBest + 0.3) * 2) / 2));
+      const mLo = Math.max(0, Math.min(5.5, Math.min(...mAvgs) - 1));
+      html += `<div class="rp-sec">
+        <div class="rp-sec-head"><h5>🎓 全真模考记录</h5><span>共 ${mockList.length} 次 · 最高 ${mBest.toFixed(1)} 分 · 最近 ${(Number(mockList[0].avg) || 0).toFixed(1)} 分</span></div>
+        <div class="mock-mini">
+          ${mRecent.map(m => {
+            const v = Number(m.avg) || 0;
+            const h = Math.max(8, Math.min(100, Math.round(Math.max(0, v - mLo) / Math.max(0.5, mTop - mLo) * 100)));
+            const d = m.created_at ? new Date(m.created_at) : null;
+            const lbl = d && !isNaN(d) ? `${d.getMonth() + 1}/${d.getDate()}` : '';
+            return `<div class="mock-mini-col" title="${esc(mockDateLabel(m.created_at))} · 模考 ${v.toFixed(1)} 分"><em>${v.toFixed(1)}</em><span class="mock-mini-bar"><i style="height:${h}%"></i></span><small>${esc(lbl)}</small></div>`;
+          }).join('')}
+        </div>
+        <div class="rp-focus mock-focus">
+          <div class="rp-focus-tx"><b>历次模考</b><small>看每次模考的分数、三部分表现与逐题得分</small></div>
+          <div class="mock-focus-btns">
+            <button class="btn ghost mini" id="rpMocksBtn" type="button">📜 全部记录</button>
+            <button class="today-cta rp-focus-btn" id="rpMockStartBtn" type="button"><span class="today-cta-ic">▶</span><span class="today-cta-tx"><b>再模考一套</b><small>三关连练 · 6 题</small></span></button>
+          </div>
+        </div>
+      </div>`;
+    }
     if (parts.some(p => p.reviews)) {
       html += `<div class="rp-sec">
         <div class="rp-sec-head"><h5>三个部分各自平均</h5><span>点一个部分直接切过去练</span></div>
@@ -1503,6 +1541,10 @@ function renderProgressSheet(data, offline) {
     const avg = scored.length ? scored.reduce((a, b) => a + b, 0) / scored.length : null;
     startFocusQueue(qids, avg);
   };
+  const rpMocksBtn = box.querySelector('#rpMocksBtn');
+  if (rpMocksBtn) rpMocksBtn.onclick = () => openMocksSheet();
+  const rpMockStartBtn = box.querySelector('#rpMockStartBtn');
+  if (rpMockStartBtn) rpMockStartBtn.onclick = () => { closeReportSheet(); startMockExam(); };
   box.querySelectorAll('.rp-part[data-part]').forEach(btn => {
     btn.onclick = () => {
       const view = btn.dataset.part;
@@ -1571,6 +1613,11 @@ function renderNotes() {
     t.onclick = () => { state.notesTab = k; render(); savePos(); };
     tabs.appendChild(t);
   });
+  const vocabTab = el('button', 'tab vocab-entry', '📚 话题词伙');
+  vocabTab.type = 'button';
+  vocabTab.title = '按口语高频话题整理的地道词伙与例句';
+  vocabTab.onclick = () => openVocabSheet();
+  tabs.appendChild(vocabTab);
   wrap.appendChild(tabs);
 
   const body = el('div', 'notes-body');
@@ -1608,7 +1655,7 @@ function renderExpressions() {
   const wrap = el('div', 'panel');
   wrap.style.gridColumn = '1 / -1';
   wrap.appendChild(el('div', 'panel-head',
-    `<span class="panel-title">${esc(navName('exp'))} · 句型收藏</span><span class="panel-hint">${EXPRESSIONS.reduce((n, g) => n + g.items.length, 0)} 条 · 点击句子朗读，点 ＋ 收进「我的表达本」</span>`));
+    `<span class="panel-title">${esc(navName('exp'))} · 句型收藏</span><span class="panel-hint">${EXPRESSIONS.reduce((n, g) => n + g.items.length, 0)} 条 · 点击句子朗读，点 ＋ 收进「我的表达本」</span><button class="rand-btn" id="vocabOpenBtn2" type="button" title="按口语高频话题整理的地道词伙与例句">📚 话题词伙</button>`));
 
   const body = el('div', 'notes-body');
   const cols = el('div', 'exp-cols');
@@ -2578,6 +2625,10 @@ function openExamSummary(p) {
     bestPart: ranked.length ? ranked[ranked.length - 1] : null,
   };
   p.stage = 'examDone';
+  if (!p.examSaved) {
+    p.examSaved = true;
+    mockSavePromise = saveMockRecord(p, p.examSummary).catch(() => null);
+  }
   renderPracticeModal();
 }
 
@@ -2638,18 +2689,236 @@ function renderExamDoneModal(p, m) {
       <div class="focus-done-list">${rows}</div>
       <div class="rec-row">
         <button class="btn primary" id="examReportBtn" type="button">📊 查看学习报告</button>
+        <button class="btn ghost" id="examHistoryBtn" type="button">📜 历次模考</button>
         <button class="btn ghost" id="examAgainBtn" type="button">🎓 再考一套</button>
         <button class="btn ghost" id="examCloseBtn" type="button">完成，回到题目</button>
       </div>
-      <div class="hint" style="margin-top:8px">说明：模考按「热身快问 3 题 → 话题卡 1 张 → 深度讨论 2 题」的考试顺序连练，每题沿用平时节奏（Part 1/3 准备 15 秒 · 作答 45 秒，Part 2 准备 60 秒 · 作答 120 秒），方便你熟悉流程和体感。</div>
+      <div class="hint" style="margin-top:8px">说明：模考按「热身快问 3 题 → 话题卡 1 张 → 深度讨论 2 题」的考试顺序连练，每题沿用平时节奏（Part 1/3 准备 15 秒 · 作答 45 秒，Part 2 准备 60 秒 · 作答 120 秒）。本次成绩已自动存入「模考记录」，可在学习报告或「📜 历次模考」里对比每次进步。</div>
     </div>`;
   $('#mClose').onclick = closePractice;
   $('#examCloseBtn').onclick = closePractice;
   $('#examReportBtn').onclick = () => { closePractice(); openProgressSheet(); };
+  $('#examHistoryBtn').onclick = () => { closePractice(); openMocksSheet(); };
   $('#examAgainBtn').onclick = () => { closePractice(); startMockExam(); };
   m.querySelectorAll('.tl-row[data-qid]').forEach(btn => {
     btn.onclick = () => { if (jumpToQuestion(btn.dataset.qid)) { closePractice(); toast('已定位到这道题，可以回看复盘再练一遍'); } };
   });
+}
+
+/* ---------------- 模考记录（历次模考 / 进步曲线；在线 /api/mocks，离线存本机缓存） ---------------- */
+function localMocksKey() { return scopedKey('manshuo.mocks.v1'); }
+function localMocksGet() {
+  try { const arr = JSON.parse(localStorage.getItem(localMocksKey()) || '[]'); return Array.isArray(arr) ? arr : []; } catch (e) { return []; }
+}
+function localMocksSet(list) { try { localStorage.setItem(localMocksKey(), JSON.stringify((list || []).slice(0, 50))); } catch (e) {} }
+let mockSavePromise = null;
+
+async function saveMockRecord(p, s) {
+  const r1 = (v) => (v != null && isFinite(Number(v))) ? Math.round(Number(v) * 10) / 10 : null;
+  const payload = {
+    avg: r1(s.avg), done: s.done, total: s.total,
+    part_avg: { '1': r1(s.partAvg[1]), '2': r1(s.partAvg[2]), '3': r1(s.partAvg[3]) },
+    items: s.items.map(x => ({ qid: x.qid, part: x.part, total: r1(x.total) })),
+  };
+  if (payload.avg == null) return null;
+  if (API.on) {
+    try {
+      const r = await apiSend('POST', '/api/mocks', payload);
+      if (r && r.mock) { p.mockSaved = true; p.mockId = r.mock.id; return r.mock; }
+    } catch (e) { /* 保存失败不打断小结，退回本机缓存 */ }
+  }
+  const local = Object.assign({ id: 'local-' + Date.now(), created_at: new Date().toISOString() }, payload);
+  const list = localMocksGet();
+  list.unshift(local);
+  localMocksSet(list);
+  p.mockSaved = true;
+  p.mockLocal = true;
+  return local;
+}
+
+function mockDateLabel(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d)) return String(iso).slice(0, 10);
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${hm}`;
+}
+
+function mockPartsLine(m) {
+  const pa = m.part_avg || {};
+  return [1, 2, 3].map(pt => {
+    const v = pa[String(pt)];
+    return `${PART_META['part' + pt].icon} ${v != null && isFinite(Number(v)) ? Number(v).toFixed(1) : '—'}`;
+  }).join(' · ');
+}
+
+async function openMocksSheet() {
+  stopSpeak(true);
+  cleanupIntensive();
+  sheetShell('🎓 模考记录', '正在加载…', '<div class="sheet-empty"><div class="sheet-empty-ic">⏳</div><b>正在整理模考记录…</b></div>');
+  if (mockSavePromise) { try { await mockSavePromise; } catch (e) {} }
+  if (!API.on) { renderMocksSheet(localMocksGet(), true); return; }
+  try {
+    const d = await apiGet('/api/mocks?limit=50');
+    renderMocksSheet(Array.isArray(d.mocks) ? d.mocks : [], false);
+  } catch (e) { renderMocksSheet(localMocksGet(), true); }
+}
+
+function renderMocksSheet(mocks, offline) {
+  const list = Array.isArray(mocks) ? mocks : [];
+  if (!list.length) {
+    const html = `<div class="sheet-empty">
+      <div class="sheet-empty-ic">🎓</div>
+      <b>还没有模考记录</b>
+      <p>模考按「热身快问 3 题 → 话题卡 1 张 → 深度讨论 2 题」三关连练一套，练完会自动把整套平均分、三部分表现和逐题得分存在这里，方便看自己每次的进步。</p>
+      <div class="rec-row" style="margin-top:14px"><button class="btn primary" id="mocksStartBtn" type="button">🎓 现在模考一套</button></div>
+    </div>`;
+    const box = sheetShell('🎓 模考记录', '0 次', html);
+    if (box) box.querySelector('#mocksStartBtn').onclick = () => { closeReportSheet(); startMockExam(); };
+    return;
+  }
+  const avgs = list.map(m => Number(m.avg) || 0);
+  const best = Math.max(...avgs);
+  const recent = avgs.slice(0, 5);
+  const recentAvg = recent.reduce((a, b) => a + b, 0) / recent.length;
+  const latest = avgs[0];
+  const delta = list.length > 1 ? latest - avgs[1] : null;
+  const top = Math.min(9, Math.max(7, Math.ceil((best + 0.3) * 2) / 2));
+  const lo = Math.max(0, Math.min(5.5, Math.min(...avgs) - 1));
+  const chart = list.slice(0, 10).reverse();
+  const tgt = Number(PROF.target_band) || 0;
+  const html = `
+    ${offline ? '<div class="rp-note" style="margin:0 0 10px">离线模式：显示本机缓存的模考记录。</div>' : ''}
+    <div class="rp-hero">
+      <div class="rp-stat"><small>模考次数</small><b>${list.length}</b><em>${list.length > 1 ? '最近 5 次平均 ' + recentAvg.toFixed(1) : '第一次模考'}</em></div>
+      <div class="rp-stat"><small>最高平均</small><b>${best.toFixed(1)}</b><em>历史最好成绩</em></div>
+      <div class="rp-stat"><small>最近一次</small><b>${latest.toFixed(1)}</b><em>${tgt ? '目标 ' + tgt.toFixed(1) : '未设目标分'}</em></div>
+      <div class="rp-stat"><small>对比上次</small><b class="${delta != null && delta > 0.04 ? 'up' : ''}">${delta == null ? '—' : (delta > 0.04 ? '+' : '') + delta.toFixed(1)}</b><em>${delta == null ? '还没有可对比的' : (Math.abs(delta) < 0.05 ? '和上次持平' : (delta > 0 ? '进步了' : '下次追回来'))}</em></div>
+    </div>
+    ${list.length > 1 ? `<div class="rp-sec">
+      <div class="rp-sec-head"><h5>最近 ${chart.length} 次模考走势</h5><span>每次整套平均分</span></div>
+      <div class="rp-trend">
+        ${chart.map(m => {
+          const v = Number(m.avg) || 0;
+          const h = Math.max(8, Math.min(100, Math.round(Math.max(0, v - lo) / Math.max(0.5, top - lo) * 100)));
+          const d = m.created_at ? new Date(m.created_at) : null;
+          const lbl = d && !isNaN(d) ? `${d.getMonth() + 1}/${d.getDate()}` : '';
+          const hit = tgt > 0 && v >= tgt;
+          return `<div class="rp-bar${hit ? ' hit' : ''}" title="${esc(mockDateLabel(m.created_at))} · ${v.toFixed(1)} 分"><em>${v.toFixed(1)}</em><div class="rp-bar-col"><i style="height:${h}%"></i></div><span>${esc(lbl)}</span></div>`;
+        }).join('')}
+      </div>
+    </div>` : ''}
+    <div class="rp-sec">
+      <div class="rp-sec-head"><h5>历次模考（新的在前 · 点一条看小结）</h5><span>共 ${list.length} 次${list.length >= 100 ? ' · 只保留最近 100 次' : ''}</span></div>
+      <div class="mock-list">
+        ${list.map((m, i) => `<button class="mock-row" type="button" data-id="${esc(String(m.id))}" title="查看这次模考的小结">
+          <span class="mock-row-no">${list.length - i}</span>
+          <div class="mock-row-main">
+            <span class="mock-row-top"><b>${mockDateLabel(m.created_at)}</b><em>完成 ${Number(m.done) || 0}/${Number(m.total) || 6} 题</em></span>
+            <small>${mockPartsLine(m)}</small>
+          </div>
+          <span class="mock-row-avg${tgt > 0 && Number(m.avg) >= tgt ? ' hit' : ''}">${Number(m.avg).toFixed(1)}</span>
+          <span class="tl-go">看小结 →</span>
+        </button>`).join('')}
+      </div>
+    </div>
+    <div class="rec-row">
+      <button class="btn primary" id="mocksStartBtn" type="button">🎓 再模考一套</button>
+      <button class="btn ghost" id="mocksBackBtn" type="button">关闭</button>
+    </div>`;
+  const box = sheetShell('🎓 模考记录', `${list.length} 次`, html);
+  if (!box) return;
+  box.querySelector('#mocksStartBtn').onclick = () => { closeReportSheet(); startMockExam(); };
+  box.querySelector('#mocksBackBtn').onclick = closeReportSheet;
+  box.querySelectorAll('.mock-row').forEach(btn => {
+    btn.onclick = () => {
+      const m = list.find(x => String(x.id) === String(btn.dataset.id));
+      if (m) openMockDetail(m, offline);
+    };
+  });
+}
+
+function openMockDetail(m, offline) {
+  const avg = m.avg != null ? Number(m.avg).toFixed(1) : '—';
+  const pa = m.part_avg || {};
+  const vals = [1, 2, 3].map(pt => (pa[String(pt)] != null && isFinite(Number(pa[String(pt)])) ? Number(pa[String(pt)]) : null));
+  const scored = [1, 2, 3].filter(pt => vals[pt - 1] != null);
+  let weakest = null, bestPart = null;
+  if (scored.length) {
+    weakest = scored.reduce((a, b) => (vals[b - 1] < vals[a - 1] ? b : a));
+    bestPart = scored.reduce((a, b) => (vals[b - 1] > vals[a - 1] ? b : a));
+  }
+  let p1n = 0, p3n = 0;
+  const items = Array.isArray(m.items) ? m.items : [];
+  const rows = items.map((x, i) => {
+    let label;
+    if (Number(x.part) === 2) label = '话题卡独白';
+    else if (Number(x.part) === 1) { p1n++; label = `第 ${p1n} 题`; }
+    else { p3n++; label = `第 ${p3n} 题`; }
+    const b = questionBrief(x.qid);
+    if (!b) return `<div class="tl-row dead"><span class="tl-idx">${i + 1}</span><div class="tl-main"><b>题目已不在题库里</b><small>${esc(x.qid)}</small></div><span class="tl-score">${x.total != null ? Number(x.total).toFixed(1) : '—'}</span></div>`;
+    const part = Number(x.part) === 2 ? 2 : Number(x.part) === 3 ? 3 : 1;
+    const tag = part === 2 ? `🎴 ${label}` : `${PART_META['part' + part].icon} ${label}`;
+    return `<button class="tl-row" type="button" data-qid="${esc(x.qid)}" title="点一下回到这道题">
+      <span class="tl-idx">${i + 1}</span>
+      <div class="tl-main">
+        <span class="tl-tags"><em class="tl-part" data-part="part${b.part}">${esc(tag)}</em><span>${esc(b.topic)}</span></span>
+        <b>${esc(b.ask)}</b>
+      </div>
+      <span class="tl-meta"><b class="tl-score">${x.total != null ? Number(x.total).toFixed(1) : '—'}</b><small>${x.total != null ? '本次' : '未评分'}</small></span>
+    </button>`;
+  }).join('');
+  const note = weakest
+    ? `相对最弱的是「${esc(navName('part' + weakest))}」${vals[weakest - 1] != null ? '（' + vals[weakest - 1].toFixed(1) + ' 分）' : ''}${bestPart && bestPart !== weakest ? '；表现最好的是「' + esc(navName('part' + bestPart)) + '」' : ''}。`
+    : '这次没有完整的三部分评分记录。';
+  const html = `
+    <div class="mock-detail-head">
+      <button class="btn ghost mini" id="mockBackListBtn" type="button">← 返回模考记录</button>
+      <span class="mock-detail-date">${esc(mockDateLabel(m.created_at))} · 完成 ${Number(m.done) || 0}/${Number(m.total) || 6} 题</span>
+    </div>
+    <div class="focus-done exam-done" style="padding-top:2px">
+      <div class="focus-done-ic">🎓</div>
+      <h3>这次模考平均 <em>${avg}</em> 分</h3>
+      <p class="focus-done-note">${note}</p>
+    </div>
+    <div class="exam-parts">
+      ${[1, 2, 3].map((pt, i) => {
+        const mm = PART_META['part' + pt];
+        return `<div class="exam-part${weakest === pt ? ' weak' : ''}">
+          <span class="exam-part-name"><i class="stat-ic">${mm.icon}</i>${esc(navName('part' + pt))}<small>${pt === 1 ? '3 题' : pt === 2 ? '1 张卡' : '2 题'}</small></span>
+          <b>${vals[i] != null ? vals[i].toFixed(1) : '—'}</b>
+          <small>${weakest === pt ? '本次最弱项' : (vals[i] != null ? '平均分' : '未评分')}</small>
+        </div>`;
+      }).join('')}
+    </div>
+    ${rows ? `<div class="focus-done-list">${rows}</div>` : '<div class="sheet-empty"><b>这条记录没有逐题明细</b></div>'}
+    <div class="rec-row">
+      <button class="btn primary" id="mockAgainBtn" type="button">🎓 再考一套</button>
+      <button class="btn ghost" id="mockDelBtn" type="button">删除这条记录</button>
+    </div>`;
+  const box = sheetShell('🎓 模考详情', avg + ' 分', html);
+  if (!box) return;
+  box.querySelector('#mockBackListBtn').onclick = () => openMocksSheet();
+  box.querySelector('#mockAgainBtn').onclick = () => { closeReportSheet(); startMockExam(); };
+  box.querySelectorAll('.tl-row[data-qid]').forEach(btn => {
+    btn.onclick = () => { if (jumpToQuestion(btn.dataset.qid)) { closeReportSheet(); toast('已定位到这道题，可以回看复盘再练一遍'); } };
+  });
+  const delBtn = box.querySelector('#mockDelBtn');
+  let armed = false, tm = null;
+  delBtn.onclick = async () => {
+    if (!armed) {
+      armed = true; delBtn.textContent = '再点一次，确认删除'; delBtn.classList.add('saved');
+      clearTimeout(tm); tm = setTimeout(() => { armed = false; if (delBtn.isConnected) { delBtn.textContent = '删除这条记录'; delBtn.classList.remove('saved'); } }, 3000);
+      return;
+    }
+    clearTimeout(tm);
+    try {
+      if (API.on && !offline && typeof m.id === 'number') await apiSend('DELETE', '/api/mocks/' + m.id);
+      else localMocksSet(localMocksGet().filter(x => String(x.id) !== String(m.id)));
+      toast('已删除这条模考记录');
+      openMocksSheet();
+    } catch (e) { toast('删除失败：' + e.message); }
+  };
 }
 
 /* 释放历史复盘音频的临时 blob URL */
@@ -4131,6 +4400,8 @@ function openMenu() {
       <button class="menu-item" data-act="song" type="button">🎧 每日一听英文歌<span>每天一首 + 3 个表达</span></button>
       <button class="menu-item" data-act="speed" type="button">⚡ 60 秒快问快答<span>热身小游戏 · 和自己比数量</span></button>
       <button class="menu-item" data-act="exam" type="button">🎓 全真模考<span>热身快问 → 话题卡 → 深度讨论</span></button>
+      <button class="menu-item" data-act="mocks" type="button">📜 模考记录<span>历次模考 · 进步曲线</span></button>
+      <button class="menu-item" data-act="vocab" type="button">📚 话题词伙<span>10 个话题 · 80 个地道表达</span></button>
       <button class="menu-item" data-act="bank" type="button">我的题库<span>导入 / 导出 / 删除</span></button>
       <button class="menu-item" data-act="set" type="button">我的设置<span>导航名字 · 主题 · 考试日期</span></button>
       <button class="menu-item" data-act="ai" type="button">模型与密钥<span>${API.llm ? '已接入' : '还没填 Key'}</span></button>
@@ -4149,6 +4420,8 @@ function openMenu() {
       if (act === 'song') openDailySong();
       if (act === 'speed') openSpeedGame();
       if (act === 'exam') startMockExam();
+      if (act === 'mocks') openMocksSheet();
+      if (act === 'vocab') openVocabSheet();
       if (act === 'bank') openBank();
       if (act === 'set') openSettings();
       if (act === 'ai') openAI();
@@ -4215,6 +4488,7 @@ function fmtPhraseWhen(iso) {
 }
 function openPhrasesSheet() {
   stopSpeak(true);
+  cleanupIntensive();
   renderPhrasesSheet();
   if (API.on) refreshPhrases().then(() => { if (document.getElementById('phrasesSheetMark')) renderPhrasesSheet(); });
 }
@@ -4331,9 +4605,23 @@ function songDoneToggle(dateKey) {
   try { localStorage.setItem(songDoneKey(), JSON.stringify(m)); } catch (e) {}
   return !!m[dateKey];
 }
+/* 连续听歌天数：从今天（今天还没打卡就从昨天）往前数连续打卡的天数 */
+function songStreak(doneMap) {
+  let day = new Date();
+  const keyOf = (d) => localDateKey(d);
+  if (!doneMap[keyOf(day)]) day.setDate(day.getDate() - 1);
+  let n = 0;
+  for (let i = 0; i < 366; i++) {
+    if (!doneMap[keyOf(day)]) break;
+    n++;
+    day.setDate(day.getDate() - 1);
+  }
+  return n;
+}
 
 function openDailySong(idx) {
   stopSpeak(true);
+  cleanupIntensive();
   if (typeof SONG_DAILY === 'undefined' || !SONG_DAILY.length) { toast('歌单还没准备好'); return; }
   songShowing = (typeof idx === 'number') ? (((idx % SONG_DAILY.length) + SONG_DAILY.length) % SONG_DAILY.length) : null;
   renderDailySong();
@@ -4358,6 +4646,7 @@ function renderDailySong() {
     return { lb, si, song: SONG_DAILY[si], today: d.toDateString() === now.toDateString(), done: !!doneMap[localDateKey(d)] };
   });
   const weekDoneN = week.filter(w => w.done).length;
+  const listenStreak = songStreak(doneMap);
   const html = `
     <div class="song-hero">
       <div class="song-disc" aria-hidden="true"><span>♪</span></div>
@@ -4388,8 +4677,9 @@ function renderDailySong() {
       <a class="btn ghost mini" href="https://www.youtube.com/results?search_query=${encodeURIComponent(s.search)}" target="_blank" rel="noopener noreferrer" title="在新标签页搜索正版歌曲">🔍 去 YouTube 搜这首歌</a>
     </div>
     <div class="song-note">歌曲音频受版权保护，这里只提供学习卡片、不内嵌音频；「朗读」用的是你设置好的浏览器语音合成，不花 token。歌曲信息仅供学习推荐，请到正版平台收听。</div>
+    ${weekDoneN >= 7 ? '<div class="song-reward">🎉 本周 7 天歌单全部打卡完成！给自己一点掌声，周末挑一首最喜欢的英文歌循环听吧。</div>' : (weekDoneN >= 5 ? `<div class="song-reward soft">就快集满一周啦：已听 ${weekDoneN} / 7 天，再坚持 ${7 - weekDoneN} 天就完成本周歌单 🎧</div>` : '')}
     <div class="song-week">
-      <b>📅 本周歌单${weekDoneN ? ` · 已听打卡 ${weekDoneN} / 7` : ' · 听完点「今天听过了」打个卡'}</b>
+      <b>📅 本周歌单${weekDoneN ? ` · 已听打卡 ${weekDoneN} / 7` : ' · 听完点「今天听过了」打个卡'}${listenStreak ? ` · 连续听歌 ${listenStreak} 天 🔥` : ''}</b>
       <div class="song-week-list">
         ${week.map(w => `<button class="song-week-chip${w.today ? ' today' : ''}${w.si === idx ? ' on' : ''}${w.done ? ' done' : ''}" type="button" data-idx="${w.si}" title="周${w.lb}：${esc(w.song.a)} · ${esc(w.song.t)}${w.done ? ' · 已听 ✓' : ''}"><em>周${w.lb}${w.done ? ' ✓' : ''}</em><span>${esc(w.song.t)}</span></button>`).join('')}
       </div>
@@ -4443,12 +4733,24 @@ function splitSentences(text) {
 
 function openIntensiveSheet(title, text, source) {
   stopSpeak(true);
+  cleanupIntensive();
   const sents = splitSentences(text);
   if (!sents.length) { toast('这里还没有可以精听的范文'); return; }
   const sampleText = normPhrase(text).slice(0, 1200);
   const saved = phraseHas(sampleText);
+  const shadow = { rec: null, stream: null, recs: {}, activeIdx: -1, playingIdx: -1, audio: null, startedAt: 0, closed: false };
+  const opsHTML = (i) => {
+    const rec = shadow.recs[i];
+    const recActive = shadow.activeIdx === i && shadow.rec;
+    const playing = shadow.playingIdx === i;
+    return `<button class="btn ghost mini int-play" type="button" data-i="${i}" title="听示范朗读这一句">▶ 听</button>
+      ${rec ? `<button class="btn ghost mini int-mine${playing ? ' speaking' : ''}" type="button" data-i="${i}" title="听我自己的跟读录音">${playing ? '■ 停止' : '▶ 我的'}</button>` : ''}
+      <button class="btn ghost mini int-rec${recActive ? ' speaking' : ''}" type="button" data-i="${i}" title="录下自己的跟读，再和示范对比">${recActive ? '■ 停止' : (rec ? '🎤 重录' : '🎤 跟读')}</button>
+      ${rec ? `<button class="btn ghost mini int-recdel" type="button" data-i="${i}" title="删掉这一段跟读录音">×</button>` : ''}
+      <button class="btn ghost mini int-reveal" type="button" data-i="${i}" title="显示这一句的原文" hidden>看原文</button>`;
+  };
   const html = `
-    <p class="ai-lead">把范文拆成 <b>${sents.length}</b> 句，一句一句听、一句一句跟读。打开「遮住原文」后每句先盲听、试着在心里复述或写下关键词，再点「看原文」核对，最后跟着语音语调小声模仿——这就是口语课上常用的精听 + 影子跟读。</p>
+    <p class="ai-lead">把范文拆成 <b>${sents.length}</b> 句，一句一句听、一句一句跟读。打开「遮住原文」后每句先盲听、试着复述或写下关键词，再点「看原文」核对；<b>点「🎤 跟读」录下自己的声音</b>，再点「▶ 我的」和「▶ 听」交替对比，模仿示范的语音语调——这就是口语课上常用的精听 + 影子跟读。</p>
     <div class="int-bar">
       <button class="btn ghost mini" id="intAllBtn" type="button" title="从头连播整篇范文">▶ 连播全文</button>
       <button class="btn ghost mini${saved ? ' saved' : ''}" id="intSaveBtn" type="button" data-phrase="${esc(sampleText)}" title="把这篇范文收进我的表达本">${saved ? '★ 已收藏好句' : '＋ 收进表达本'}</button>
@@ -4460,18 +4762,17 @@ function openIntensiveSheet(title, text, source) {
         <div class="int-main">
           <p class="int-text">${esc(s)}</p>
           <p class="int-mask">已遮住原文 · 先盲听，再点右侧「看原文」核对</p>
+          <p class="int-rec-info">已录 <span>0</span> 秒 · 再点「▶ 我的」听听自己</p>
         </div>
-        <div class="int-ops">
-          <button class="btn ghost mini int-play" type="button" data-i="${i}" title="朗读这一句">▶ 听</button>
-          <button class="btn ghost mini int-reveal" type="button" data-i="${i}" title="显示这一句的原文" hidden>看原文</button>
-        </div>
+        <div class="int-ops">${opsHTML(i)}</div>
       </div>`).join('')}
     </div>
-    <div class="hint" style="margin-top:10px;text-align:left">💡 一句听 2–3 遍就够了：第 1 遍抓大意，第 2 遍记关键词，第 3 遍跟着语音语调小声模仿。朗读用的是你在设置里选好的音色。</div>`;
+    <div class="hint" style="margin-top:10px;text-align:left">💡 跟读三步：先「▶ 听」2 遍抓语音语调 →「🎤 跟读」录下自己这一句 →「▶ 我的」和「▶ 听」交替对比。跟读录音只保存在当前页面，关掉就清空；朗读用的是你在设置里选好的音色。</div>`;
   const box = sheetShell('🎧 逐句精听', title || '参考范文', html);
   if (!box) return;
   const blindEl = box.querySelector('#intBlind');
   const listEl = box.querySelector('#intList');
+
   const applyBlind = () => {
     box.querySelectorAll('.int-row').forEach(row => {
       const rev = row.querySelector('.int-reveal');
@@ -4482,15 +4783,121 @@ function openIntensiveSheet(title, text, source) {
       rev.textContent = revealed ? '再遮住' : '看原文';
     });
   };
+  const stopShadowPlay = () => {
+    if (shadow.audio) { try { shadow.audio.pause(); } catch (e) {} shadow.audio = null; }
+    shadow.playingIdx = -1;
+  };
+  const paintRow = (i) => {
+    const row = box.querySelector(`.int-row[data-i="${i}"]`);
+    if (!row) return;
+    const ops = row.querySelector('.int-ops');
+    if (ops) ops.innerHTML = opsHTML(i);
+    const info = row.querySelector('.int-rec-info');
+    const rec = shadow.recs[i];
+    if (info) {
+      info.classList.toggle('show', !!rec);
+      const span = info.querySelector('span');
+      if (span) span.textContent = rec ? String(rec.sec) : '0';
+    }
+    applyBlind();
+    const play = row.querySelector('.int-play');
+    if (play) play.onclick = () => speak(sents[i], play);
+    const rev = row.querySelector('.int-reveal');
+    if (rev) rev.onclick = () => { row.classList.toggle('revealed'); applyBlind(); };
+    const mine = row.querySelector('.int-mine');
+    if (mine) mine.onclick = () => {
+      const r = shadow.recs[i];
+      if (!r) return;
+      if (shadow.playingIdx === i) { stopShadowPlay(); paintRow(i); return; }
+      stopShadowPlay();
+      stopSpeak(true);
+      const au = new Audio(r.url);
+      shadow.audio = au;
+      shadow.playingIdx = i;
+      paintRow(i);
+      au.onended = () => { if (shadow.playingIdx === i) { shadow.playingIdx = -1; paintRow(i); } };
+      au.onerror = () => { if (shadow.playingIdx === i) { shadow.playingIdx = -1; paintRow(i); toast('这段录音播放失败，可以重录一次'); } };
+      try {
+        const pr = au.play();
+        if (pr && pr.catch) pr.catch(() => { if (shadow.playingIdx === i) { shadow.playingIdx = -1; paintRow(i); toast('这段录音播放失败，可以重录一次'); } });
+      } catch (e) { shadow.playingIdx = -1; paintRow(i); toast('这段录音播放失败，可以重录一次'); }
+    };
+    const recBtn = row.querySelector('.int-rec');
+    if (recBtn) recBtn.onclick = () => {
+      if (shadow.activeIdx === i && shadow.rec) { try { shadow.rec.stop(); } catch (e) {} return; }
+      startShadowRec(i);
+    };
+    const del = row.querySelector('.int-recdel');
+    if (del) del.onclick = () => {
+      const r = shadow.recs[i];
+      if (r && r.url) { try { URL.revokeObjectURL(r.url); } catch (e) {} }
+      delete shadow.recs[i];
+      if (shadow.playingIdx === i) stopShadowPlay();
+      paintRow(i);
+      toast('已删掉这一段跟读录音');
+    };
+  };
+  const startShadowRec = async (i) => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      toast('这个浏览器不支持录音，可以先用「▶ 听」跟读模仿'); return;
+    }
+    stopShadowPlay();
+    stopSpeak(true);
+    if (shadow.rec && shadow.activeIdx !== i) { try { shadow.rec.stop(); } catch (e) {} }
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      toast('麦克风没开或没给权限（点地址栏左侧的麦克风图标允许即可），也可以先点「▶ 听」跟读模仿');
+      return;
+    }
+    if (shadow.closed || !document.getElementById('intList')) { try { stream.getTracks().forEach(t => t.stop()); } catch (e) {} return; }
+    let mr;
+    try { mr = new window.MediaRecorder(stream); } catch (e) { try { stream.getTracks().forEach(t => t.stop()); } catch (e2) {} toast('这个浏览器不支持录音，可以先用「▶ 听」跟读模仿'); return; }
+    const audioChunks = [];
+    shadow.stream = stream;
+    shadow.rec = mr;
+    shadow.activeIdx = i;
+    shadow.startedAt = Date.now();
+    mr.ondataavailable = (ev) => { if (ev.data && ev.data.size) audioChunks.push(ev.data); };
+    mr.onstop = () => {
+      try { stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      if (shadow.rec === mr) { shadow.rec = null; shadow.stream = null; shadow.activeIdx = -1; }
+      if (shadow.closed) return;
+      const old = shadow.recs[i];
+      if (old && old.url) { try { URL.revokeObjectURL(old.url); } catch (e) {} }
+      if (audioChunks.length) {
+        const blob = new Blob(audioChunks, { type: mr.mimeType || 'audio/webm' });
+        shadow.recs[i] = { url: URL.createObjectURL(blob), blob, sec: Math.max(1, Math.round((Date.now() - shadow.startedAt) / 1000)) };
+        paintRow(i);
+        toast('录好了！点「▶ 我的」听听自己，再和「▶ 听」对比一下');
+      } else {
+        delete shadow.recs[i];
+        paintRow(i);
+      }
+    };
+    try { mr.start(); } catch (e) {
+      try { stream.getTracks().forEach(t => t.stop()); } catch (e2) {}
+      shadow.rec = null; shadow.stream = null; shadow.activeIdx = -1;
+      toast('录音没启动成功，可以再点一次「🎤 跟读」'); return;
+    }
+    paintRow(i);
+    toast('正在录第 ' + (i + 1) + ' 句，读完点「■ 停止」');
+  };
+  sents.forEach((_, i) => paintRow(i));
+
   blindEl.onchange = () => { listEl.classList.toggle('blind', blindEl.checked); applyBlind(); };
-  box.querySelectorAll('.int-play').forEach(btn => {
-    btn.onclick = () => speak(sents[Number(btn.dataset.i)], btn);
-  });
-  box.querySelectorAll('.int-reveal').forEach(btn => {
-    btn.onclick = () => { const row = btn.closest('.int-row'); row.classList.toggle('revealed'); applyBlind(); };
-  });
   box.querySelector('#intAllBtn').onclick = () => speak(sents.join(' '), box.querySelector('#intAllBtn'));
   box.querySelector('#intSaveBtn').onclick = () => addPhrase(sampleText, source || '示范答案', box.querySelector('#intSaveBtn'));
+
+  intensiveCleanup = () => {
+    shadow.closed = true;
+    try { if (shadow.rec && shadow.rec.state !== 'inactive') shadow.rec.stop(); } catch (e) {}
+    try { if (shadow.stream) shadow.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { if (shadow.audio) shadow.audio.pause(); } catch (e) {}
+    Object.values(shadow.recs).forEach(r => { if (r && r.url) { try { URL.revokeObjectURL(r.url); } catch (e) {} } });
+    shadow.recs = {}; shadow.rec = null; shadow.stream = null; shadow.audio = null; shadow.playingIdx = -1; shadow.activeIdx = -1;
+  };
 }
 
 /* ---------------- ⚡ 60 秒快问快答：热身小游戏（不录音、不评分，只和自己比数量） ---------------- */
@@ -4511,6 +4918,7 @@ function speedPool() {
 }
 function openSpeedGame() {
   stopSpeak(true);
+  cleanupIntensive();
   stopSpeedTimer();
   const pool = speedPool();
   for (let i = pool.length - 1; i > 0; i--) {
@@ -4619,6 +5027,70 @@ function finishSpeedGame() {
   speedBestSet(g.best);
   renderSpeedGame();
   if (g.count > g.bestBefore && g.count > 0) setTimeout(() => toast(`🏆 60 秒快问快答新纪录：${g.count} 题！`), 300);
+}
+
+function openVocabSheet(idx) {
+  stopSpeak(true);
+  cleanupIntensive();
+  vocabPackIdx = (typeof idx === 'number') ? (((idx % VOCAB_PACKS.length) + VOCAB_PACKS.length) % VOCAB_PACKS.length) : (vocabPackIdx || 0);
+  renderVocabSheet();
+}
+
+let vocabPackIdx = 0;
+
+function renderVocabSheet() {
+  if (typeof VOCAB_PACKS === 'undefined' || !VOCAB_PACKS.length) { toast('词伙包还没准备好'); return; }
+  const packs = VOCAB_PACKS;
+  const pidx = Math.max(0, Math.min(packs.length - 1, vocabPackIdx || 0));
+  const pack = packs[pidx];
+  const total = packs.reduce((n, p) => n + (p.items || []).length, 0);
+  const html = `
+    <p class="ai-lead">按口语高频话题整理的 <b>${packs.length}</b> 个话题、<b>${total}</b> 个地道词伙与常用句。每个词伙配了中文意思和一句可以直接用的英文例句：点「▶ 词伙」「▶ 例句」听发音，点「＋ 收藏」收进我的表达本，考前翻两遍就能自然用出来。</p>
+    <div class="vocab-packs" role="tablist" aria-label="话题词伙分类">
+      ${packs.map((p, i) => `<button class="vocab-pack${i === pidx ? ' on' : ''}" type="button" data-i="${i}" title="${esc(p.name)}（${(p.items || []).length} 个）"><span>${p.icon || '📚'}</span><b>${esc(String(p.name).split(' · ')[0])}</b></button>`).join('')}
+    </div>
+    <div class="vocab-head">
+      <div><b>${pack.icon || '📚'} ${esc(pack.name)}</b><small>${esc(pack.tag || 'Part 1 / 2 / 3')} · ${(pack.items || []).length} 个表达</small></div>
+      <span>点「▶ 词伙 / ▶ 例句」听发音</span>
+    </div>
+    <div class="vocab-list">
+      ${(pack.items || []).map(([en, zh, ex], i) => {
+        const saved = phraseHas(en + ' — ' + zh);
+        return `<div class="vocab-row">
+          <span class="vocab-no">${i + 1}</span>
+          <div class="vocab-main">
+            <div class="vocab-top"><b>${esc(en)}</b><small>${esc(zh)}</small></div>
+            <p class="vocab-ex">${esc(ex || '')}</p>
+          </div>
+          <div class="vocab-ops">
+            <button class="btn ghost mini vp-play" type="button" data-i="${i}" data-kind="en" title="朗读词伙">▶ 词伙</button>
+            <button class="btn ghost mini vp-play" type="button" data-i="${i}" data-kind="ex" title="朗读例句">▶ 例句</button>
+            <button class="btn ghost mini vp-save${saved ? ' saved' : ''}" type="button" data-i="${i}" title="把词伙和中文意思收进我的表达本">${saved ? '★ 已收藏' : '＋ 收藏'}</button>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+    <div class="hint" style="margin-top:10px;text-align:left">💡 用法建议：先挑 3 个今天就能用上的词伙，各造一句和自己有关的话；下次练对应话题时，刻意把它们说出口。</div>`;
+  const box = sheetShell('📚 话题词伙', `${packs.length} 个话题 · ${total} 个表达`, html);
+  if (!box) return;
+  box.querySelectorAll('.vocab-pack').forEach(btn => {
+    btn.onclick = () => { stopSpeak(true); vocabPackIdx = Number(btn.dataset.i) || 0; renderVocabSheet(); };
+  });
+  box.querySelectorAll('.vp-play').forEach(btn => {
+    btn.onclick = () => {
+      const it = pack.items[Number(btn.dataset.i)];
+      if (!it) return;
+      if (btn.dataset.kind === 'ex') speak(it[2], btn); else speak(it[0], btn);
+    };
+  });
+  box.querySelectorAll('.vp-save').forEach(btn => {
+    btn.onclick = async () => {
+      const it = pack.items[Number(btn.dataset.i)];
+      if (!it) return;
+      const ok = await addPhrase(it[0] + ' — ' + it[1], '话题词伙');
+      if (ok) { btn.textContent = '★ 已收藏'; btn.classList.add('saved'); }
+    };
+  });
 }
 
 /* 跳到某个自建主题（导入成功后 / 列表里点「去练习」），清掉筛选并展开它所在的「更多类别」分组 */
@@ -4876,6 +5348,7 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('#phrasesOpen')) openPhrasesSheet();
   if (e.target.closest('#dailySongBtn')) openDailySong();
   if (e.target.closest('#mockBtn')) startMockExam();
+  if (e.target.closest('#vocabOpenBtn2')) openVocabSheet();
   if (e.target.closest('#topMenu')) openMenu();
   if (e.target.id === 'setOverlay') closeSettings();
   if (e.target.id === 'bankOverlay') closeBank();
