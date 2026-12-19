@@ -47,6 +47,7 @@ DEFAULT_SCRIPTS = [
     "tools/test_iter10.py",
     "tools/test_profile_custom.py",
     "tools/test_progress.py",
+    "tools/test_phrases.py",
 ]
 
 

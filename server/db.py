@@ -105,6 +105,14 @@ CREATE TABLE IF NOT EXISTS favorites(
   created_at  TEXT,
   PRIMARY KEY(user_id, question_id)
 );
+
+CREATE TABLE IF NOT EXISTS phrases(
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    INTEGER NOT NULL,
+  text       TEXT NOT NULL,
+  source     TEXT DEFAULT '',
+  created_at TEXT
+);
 """
 
 # 索引单独一步：旧库的 reports/recordings 还没有 user_id 列，
@@ -113,6 +121,7 @@ INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_q_topic ON questions(topic_id);
 CREATE INDEX IF NOT EXISTS idx_r_q ON reports(question_id);
 CREATE INDEX IF NOT EXISTS idx_r_u ON reports(user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ph_user_text ON phrases(user_id, text);
 """
 
 PROFILE_DEFAULT = {
@@ -503,6 +512,7 @@ def delete_user(uid: int) -> bool:
         con.execute("DELETE FROM reports WHERE user_id=?", (uid,))
         con.execute("DELETE FROM recordings WHERE user_id=?", (uid,))
         con.execute("DELETE FROM favorites WHERE user_id=?", (uid,))
+        con.execute("DELETE FROM phrases WHERE user_id=?", (uid,))
         con.execute("DELETE FROM ai WHERE user_id=?", (uid,))
         con.execute("DELETE FROM users WHERE id=?", (uid,))
 
@@ -1042,6 +1052,83 @@ def add_favorite(uid: int, question_id: str) -> None:
 def remove_favorite(uid: int, question_id: str) -> None:
     with _lock, session() as con:
         con.execute("DELETE FROM favorites WHERE user_id=? AND question_id=?", (uid, question_id))
+
+
+# ---------------- 我的表达本（收藏好句 / 句型） ----------------
+MAX_PHRASES = 500
+
+
+def _phrase_row(row: sqlite3.Row) -> dict:
+    return {"id": int(row["id"]), "text": row["text"], "source": row["source"] or "", "created_at": row["created_at"] or ""}
+
+
+def list_phrases(uid: int) -> list[dict]:
+    con = connect()
+    try:
+        rows = con.execute(
+            "SELECT id, text, source, created_at FROM phrases WHERE user_id=? ORDER BY id DESC", (uid,)
+        ).fetchall()
+        return [_phrase_row(r) for r in rows]
+    finally:
+        con.close()
+
+
+def add_phrase(uid: int, text: str, source: str = "") -> dict:
+    """收藏一条好句：同一用户下文字相同不重复收藏；满 500 条返回 full=True。"""
+    text = " ".join(str(text or "").split())[:1200].strip()
+    source = " ".join(str(source or "").split())[:40]
+    if not text:
+        return {"item": None, "existed": False, "full": False}
+    with _lock, session() as con:
+        row = con.execute(
+            "SELECT id, text, source, created_at FROM phrases WHERE user_id=? AND text=?", (uid, text)
+        ).fetchone()
+        if row:
+            return {"item": _phrase_row(row), "existed": True, "full": False}
+        count = con.execute("SELECT COUNT(*) c FROM phrases WHERE user_id=?", (uid,)).fetchone()["c"]
+        if count >= MAX_PHRASES:
+            return {"item": None, "existed": False, "full": True}
+        cur = con.execute(
+            "INSERT INTO phrases(user_id, text, source, created_at) VALUES(?,?,?,?)",
+            (uid, text, source, now()),
+        )
+        row = con.execute(
+            "SELECT id, text, source, created_at FROM phrases WHERE id=?", (int(cur.lastrowid),)
+        ).fetchone()
+        return {"item": _phrase_row(row), "existed": False, "full": False}
+
+
+def delete_phrase(uid: int, pid: int) -> bool:
+    with _lock, session() as con:
+        cur = con.execute("DELETE FROM phrases WHERE id=? AND user_id=?", (pid, uid))
+        return cur.rowcount > 0
+
+
+def import_phrases(uid: int, items: list) -> int:
+    """从备份恢复表达本：接受 {text, source} 或纯字符串，按文字去重，最多 500 条。"""
+    added = 0
+    with _lock, session() as con:
+        count = con.execute("SELECT COUNT(*) c FROM phrases WHERE user_id=?", (uid,)).fetchone()["c"]
+        for it in items or []:
+            if isinstance(it, str):
+                text, source = it, ""
+            elif isinstance(it, dict):
+                text = it.get("text") or ""
+                source = str(it.get("source") or "")
+            else:
+                continue
+            text = " ".join(str(text).split())[:1200].strip()
+            if not text or count >= MAX_PHRASES:
+                continue
+            if con.execute("SELECT 1 FROM phrases WHERE user_id=? AND text=?", (uid, text)).fetchone():
+                continue
+            con.execute(
+                "INSERT INTO phrases(user_id, text, source, created_at) VALUES(?,?,?,?)",
+                (uid, text, " ".join(source.split())[:40], now()),
+            )
+            count += 1
+            added += 1
+    return added
 
 
 # ---------------- 自定义题库 ----------------

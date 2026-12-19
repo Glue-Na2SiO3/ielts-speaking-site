@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="1.9.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="2.0.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -238,6 +238,7 @@ def state(uid: int = Depends(current_user)):
         "answers": db.all_answers(uid),
         "reports": db.all_reports(uid, 50),
         "favorites": db.favorites(uid),
+        "phrases": db.list_phrases(uid),
         "stats": db.stats(uid),
         "server": {"llm": aiconf.llm_ready(aiconf.load(uid)), "asr": aiconf.asr_ready(aiconf.load(uid))},
     }
@@ -528,6 +529,36 @@ def del_favorite(question_id: str, uid: int = Depends(current_user)):
     return {"ok": True, "question_id": question_id, "favorite": False}
 
 
+# ---------------- 我的表达本（收藏好句 / 句型） ----------------
+class PhraseIn(BaseModel):
+    text: str = Field(default="", max_length=4000)
+    source: str | None = Field(default=None, max_length=80)
+
+
+@app.get("/api/phrases", dependencies=[Depends(auth)])
+def get_phrases(uid: int = Depends(current_user)):
+    return {"phrases": db.list_phrases(uid)}
+
+
+@app.post("/api/phrases", dependencies=[Depends(auth)])
+def post_phrase(body: PhraseIn, uid: int = Depends(current_user)):
+    text = " ".join((body.text or "").split())[:1200].strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="好句不能是空的")
+    source = " ".join(str(body.source or "").split())[:40]
+    r = db.add_phrase(uid, text, source)
+    if r.get("full"):
+        raise HTTPException(status_code=400, detail=f"表达本最多收藏 {db.MAX_PHRASES} 条，先删掉一些吧")
+    return {"ok": True, "existed": bool(r.get("existed")), "item": r.get("item")}
+
+
+@app.delete("/api/phrases/{pid}", dependencies=[Depends(auth)])
+def del_phrase(pid: int, uid: int = Depends(current_user)):
+    if not db.delete_phrase(uid, pid):
+        raise HTTPException(status_code=404, detail="这条收藏不存在")
+    return {"ok": True}
+
+
 # ---------------- 复盘 ----------------
 class ReviewIn(BaseModel):
     question_id: str
@@ -719,6 +750,7 @@ def backup(uid: int = Depends(current_user)):
         # 完整复盘（转写 + 分项/点评/改写）；录音文件不包含在 JSON 备份里
         "reports": db.all_reports_full(uid, 2000),
         "favorites": db.favorites(uid),
+        "phrases": db.list_phrases(uid),
     }
 
 
@@ -727,6 +759,7 @@ class RestoreIn(BaseModel):
     profile: dict | None = None
     reports: list[dict] = Field(default_factory=list)
     favorites: list[str] = Field(default_factory=list)
+    phrases: list = Field(default_factory=list)
 
 
 @app.post("/api/restore", dependencies=[Depends(auth)])
@@ -761,7 +794,8 @@ def restore(body: RestoreIn, uid: int = Depends(current_user)):
         db.add_favorite(uid, qid)
         existing_fav.add(qid)
         fav_added += 1
-    return {"ok": True, "restored": n, "reports": reps, "favorites": fav_added, "stats": db.stats(uid)}
+    phr_added = db.import_phrases(uid, body.phrases or [])
+    return {"ok": True, "restored": n, "reports": reps, "favorites": fav_added, "phrases": phr_added, "stats": db.stats(uid)}
 
 
 # ---------------- 静态站点 ----------------

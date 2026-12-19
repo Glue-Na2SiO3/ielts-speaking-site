@@ -22,7 +22,7 @@ DEV_TOOLS = {"test_llm.py", "test_edge.py", "test_upload.py", "smoke_test.py",
              "test_iter3.py", "test_iter4.py", "test_iter5.py", "test_iter6.py",
              "test_iter7.py", "test_iter8.py", "test_iter9.py", "test_iter10.py",
              "test_scoring.py", "test_llm_errors.py", "test_seed_sync.py", "test_auto_backup.py",
-             "test_profile_custom.py", "test_progress.py",
+             "test_profile_custom.py", "test_progress.py", "test_phrases.py",
              "run_tests.py",
              "_dump_schema.py", "_check_data.py", "_peek_ids.py", "_peek_ai.py"}
 SKIP_EXTRA = {f"tools/{name}" for name in DEV_TOOLS}
