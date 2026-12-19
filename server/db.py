@@ -626,6 +626,14 @@ def all_answers(uid: int) -> dict[str, dict]:
         con.close()
 
 
+def set_report_payload(uid: int, report_id: int, payload: dict) -> bool:
+    """只更新属于该用户的某条复盘 payload（历史详情补存考官追问用）。"""
+    with _lock, session() as con:
+        cur = con.execute("UPDATE reports SET payload=? WHERE id=? AND user_id=?",
+                          (json.dumps(payload, ensure_ascii=False), report_id, uid))
+        return cur.rowcount > 0
+
+
 def get_report(uid: int, report_id: int) -> dict | None:
     con = connect()
     try:

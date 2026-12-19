@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.13.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.14.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -726,6 +726,43 @@ def followup(body: FollowupIn, uid: int = Depends(current_user)):
     out = scoring.make_followup(row, text, asked, uid=uid)
     out["asked_count"] = len(asked)
     return out
+
+
+class FollowupsIn(BaseModel):
+    followups: list[dict] = Field(default_factory=list)
+
+
+@app.put("/api/reports/{report_id}/followups", dependencies=[Depends(auth)])
+def put_report_followups(report_id: int, body: FollowupsIn, uid: int = Depends(current_user)):
+    """把本次复盘里考官追问过的问题补存进复盘 payload，方便历史复盘回看（v3.14）。"""
+    row = db.get_report(uid, report_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="复盘记录不存在")
+    try:
+        payload = json.loads(row.get("payload") or "{}")
+    except (TypeError, ValueError):
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    clean: list[dict] = []
+    for item in (body.followups or [])[:10]:
+        if not isinstance(item, dict):
+            continue
+        en = " ".join(str(item.get("question_en") or "").split())[:300]
+        zh = " ".join(str(item.get("question_zh") or "").split())[:300]
+        if not en:
+            continue
+        clean.append({
+            "question_en": en,
+            "question_zh": zh,
+            "tip": " ".join(str(item.get("tip") or "").split())[:160],
+            "engine": "llm" if item.get("engine") == "llm" else "rule",
+            "keyword": str(item.get("keyword") or "")[:40],
+        })
+    payload["followups"] = clean
+    if not db.set_report_payload(uid, report_id, payload):
+        raise HTTPException(status_code=404, detail="复盘记录不存在")
+    return {"ok": True, "count": len(clean), "followups": clean}
 
 
 @app.get("/api/reports/{report_id}", dependencies=[Depends(auth)])

@@ -4141,8 +4141,8 @@ function renderPracticeModal() {
         </div>
         ${hasDetail ? `<div class="score-rows">
           ${hr.dims.map(x => `
-            <div class="score-row">
-              <span>${esc(x.name)}</span>
+            <div class="score-row" title="${esc(dimTooltip(x.name))}">
+              <span class="score-dim">${esc(x.name)}</span>
               <span class="bar"><i style="width:${Math.min(100, Number(x.score) / 9 * 100)}%"></i></span>
               <span style="text-align:right;font-family:Georgia,serif">${Number(x.score).toFixed(1)}</span>
             </div>`).join('')}
@@ -4158,6 +4158,7 @@ function renderPracticeModal() {
           <h4>下一步改这里</h4>
           <ul>${hr.bad.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
         </div>` : ''}
+        ${historyExtrasHTML(hr)}
         ${hr.rewrite ? `
         <div class="report-block">
           <h4 class="report-h4">改写成可背版本<button class="btn ghost mini read-btn" id="histReadRewriteBtn" type="button" title="朗读这段改写">▶ 朗读</button><button class="btn ghost mini read-btn${phraseHas(hr.rewrite) ? ' saved' : ''}" id="histSaveRewriteBtn" type="button" data-phrase="${esc(hr.rewrite)}" title="把这段收进我的表达本">${phraseHas(hr.rewrite) ? '★ 已收藏好句' : '＋ 收进表达本'}</button></h4>
@@ -4205,7 +4206,47 @@ function renderPracticeModal() {
   }
 }
 
-/* 历史复盘里按需拉取录音（带用户头，避免把用户 id/口令暴露在音频 URL 上） */
+/* 历史复盘详情里补上逐句诊断 / 高分替换 / 逻辑优化 / 发音预估 / 考官追问（旧报告没有这些字段时自动跳过，v3.14） */
+function historyExtrasHTML(hr) {
+  const dIssues = Array.isArray(hr.issues) ? hr.issues : [];
+  const dUps = Array.isArray(hr.upgrades) ? hr.upgrades : [];
+  const dTips = Array.isArray(hr.logic_tips) ? hr.logic_tips : [];
+  const pron = (hr.pronunciation && typeof hr.pronunciation === 'object') ? hr.pronunciation : null;
+  const fus = Array.isArray(hr.followups) ? hr.followups : [];
+  if (!dIssues.length && !dUps.length && !dTips.length && !pron && !fus.length) return '';
+  let out = '';
+  if (dIssues.length || dUps.length || dTips.length || pron) {
+    out += `<div class="report-block diag-block">
+      <h4>🔎 当次的逐句诊断<span class="hist-tip">${hr.issue_count ? `发现 ${hr.issue_count} 处可改进` : '当时逐句扫过，没发现明显问题'}</span></h4>
+      ${dIssues.length ? dIssues.map(it => `
+        <div class="diag-item">
+          <div class="diag-sent">${esc(it.sentence || '')}</div>
+          <div class="diag-probs">${(Array.isArray(it.problems) ? it.problems : []).map(pb => `
+            <div class="diag-prob t-${esc(pb.type || 'grammar')}">
+              <div class="diag-line"><span class="diag-tag">${esc(pb.label || pb.type || '问题')}</span><span class="diag-wrong">${esc(pb.text || '')}</span>${pb.better ? `<span class="diag-arrow">→</span><span class="diag-better">${esc(pb.better)}</span>` : ''}</div>
+              ${pb.hint ? `<div class="diag-hint">${esc(pb.hint)}</div>` : ''}
+            </div>`).join('')}</div>
+        </div>`).join('') : ''}
+      ${dUps.length ? `<div class="up-list" style="margin-top:8px">${dUps.map(u => `<div class="up-item"><span class="up-from">${esc(u.from || '')}</span><span class="diag-arrow">→</span><span class="up-to">${esc(u.to || '')}</span>${u.note ? `<small>${esc(u.note)}</small>` : ''}</div>`).join('')}</div>` : ''}
+      ${dTips.length ? `<ul style="margin-top:8px">${dTips.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      ${pron ? `<div class="pron-block" style="margin-top:10px">
+        <h4 class="report-h4">🗣️ 当次发音预估<span class="pron-score">${Number(pron.score).toFixed(1)}</span><span class="hist-tip">${esc(pron.label || '参考估算')}</span></h4>
+        <div class="pron-bar"><i style="width:${Math.min(100, Number(pron.score) / 9 * 100)}%"></i></div>
+        ${Array.isArray(pron.weak_points) && pron.weak_points.length ? `<ul>${pron.weak_points.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${pron.disclaimer ? `<div class="hint-line">${esc(pron.disclaimer)}</div>` : ''}
+      </div>` : ''}
+    </div>`;
+  }
+  if (fus.length) {
+    out += `<div class="report-block followup-block">
+      <h4 class="report-h4">🎤 当次的考官追问<span class="hist-tip">共 ${fus.length} 个</span></h4>
+      <div class="followup-box">${fus.map((f, i) => `<div class="followup-card" style="margin-bottom:8px"><div class="followup-meta">${fus.length > 1 ? '第 ' + (i + 1) + ' 个追问 · ' : ''}${f.engine === 'llm' ? 'AI 考官' : '离线考官模板'}${f.keyword ? ' · 关键词：' + esc(f.keyword) : ''}</div><div class="followup-en">${esc(f.question_en || '')}</div><div class="followup-zh">${esc(f.question_zh || '')}</div>${f.tip ? `<div class="followup-tip">💡 ${esc(f.tip)}</div>` : ''}</div>`).join('')}</div>
+    </div>`;
+  }
+  return out;
+}
+
+/* 历史复盘里按需拉取录音（带用户头，避免把用户 id/口令暴露在音频 URL 上）；v3.14 支持 0.75×–1.5× 变速回放 */
 async function loadHistoryAudio(p, recordingId) {
   try {
     const r = await fetch('/api/recordings/' + recordingId + '/audio', { headers: apiHeaders(), cache: 'no-store' });
@@ -4217,9 +4258,22 @@ async function loadHistoryAudio(p, recordingId) {
     releaseHistAudio(p);
     p.histAudioUrl = URL.createObjectURL(blob);
     box.className = '';
-    box.innerHTML = '<audio controls preload="metadata" style="width:100%;margin:2px 0 10px"></audio>';
+    const cur = Number(p.histRate) || 1;
+    box.innerHTML = '<audio controls preload="metadata" style="width:100%;margin:2px 0 8px"></audio><div class="rate-row" id="histRateRow"><span>回放速度</span>' +
+      [0.75, 1, 1.25, 1.5].map(rt => `<button type="button" class="rate-btn${rt === cur ? ' on' : ''}" data-rate="${rt}">${rt}×</button>`).join('') + '</div>';
     const au = box.querySelector('audio');
-    if (au) au.src = p.histAudioUrl;
+    if (au) {
+      au.src = p.histAudioUrl;
+      try { au.playbackRate = cur; } catch (e) {}
+    }
+    box.querySelectorAll('.rate-btn').forEach(rb => {
+      rb.onclick = () => {
+        const rate = Number(rb.dataset.rate) || 1;
+        p.histRate = rate;
+        if (au) { try { au.playbackRate = rate; } catch (e) {} }
+        box.querySelectorAll('.rate-btn').forEach(x => x.classList.toggle('on', x === rb));
+      };
+    });
   } catch (e) {
     if (practiceState !== p) return;
     const box = document.getElementById('histAudioBox');
@@ -4721,6 +4775,10 @@ async function askFollowup(p) {
   renderFollowupBox(p, true);
   const b2 = document.getElementById('followupBtn');
   if (b2) { b2.disabled = false; b2.textContent = '🎤 换一个追问'; }
+  /* v3.14：把考官追问补存进本次复盘，之后在历史复盘详情里也能回看 */
+  if (API.on && p.report && p.report.id) {
+    apiSend('PUT', '/api/reports/' + p.report.id + '/followups', { followups: p.followups }).catch(() => {});
+  }
 }
 
 function analyze(text, sample) {
