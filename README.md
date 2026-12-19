@@ -29,21 +29,21 @@
     <td colspan="2" align="center"><sub>新手引导 · 动态画框依次框住每个功能区，卡片跟着画框走到旁边（不再是中间一屏堆完）</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/practice.png" alt="练习主界面：暖阳米主题、热身快问 / 话题卡独白 / 深度讨论 三大分类、45 类题库、今日一练、学习进度与 7 天趋势" /></td>
-    <td width="50%"><img src="docs/screenshots/review.png" alt="复盘报告：9 分制总分、四维分项、点评与历史记录" /></td>
+    <td width="50%"><img src="docs/screenshots/practice.png" alt="练习主界面（v3.24 刷新）：暖阳米主题、热身快问 / 话题卡独白 / 深度讨论 三大分类、45 类题库、今日一练、话题标记行、学习进度与 7 天趋势" /></td>
+    <td width="50%"><img src="docs/screenshots/review.png" alt="复盘报告（完整评估，v3.24 刷新）：9 分制总分、四维分项、做得好的地方 / 下一步改这里、考官追问、逐句诊断、发音预估与历史记录" /></td>
   </tr>
   <tr>
     <td align="center"><sub>练习主界面 · 四大主题皮肤 / 每日任务可选（默认 5 题）/ 今日一练 / 全题库示范可朗读</sub></td>
     <td align="center"><sub>复盘报告 · 分项评分 / 具体建议 / 历史回看 / 导出 txt</sub></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="docs/screenshots/report.png" alt="学习报告：平均分、最高分、四维能力平均分、最近成绩走势、三部分平均与最该重练的题" width="66%" /></td>
+    <td colspan="2" align="center"><img src="docs/screenshots/report.png" alt="学习报告（v3.24 刷新）：平均分 / 最高分 / 连续打卡 / 今日任务、四维能力平均分与最弱项建议、最近成绩走势、12 周热力图、成就徽章、模考记录、导出学习报告 PDF" width="66%" /></td>
   </tr>
   <tr>
     <td colspan="2" align="center"><sub>学习报告 · 四维能力（标出最弱项与下一步建议）/ 成绩走势 / 12 周练习热力图 / 成就徽章 / 三部分平均 / 最该重练的题（点一题直接跳去重练，或点「开始专项连练」连着练完）</sub></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="docs/screenshots/song.png" alt="每日一听英文歌：每天推荐一首适合练口语的英文歌 + 3 个值得记的表达 + 本周歌单" width="64%" /></td>
+    <td colspan="2" align="center"><img src="docs/screenshots/song.png" alt="每日一听英文歌（30 首歌单，v3.24 刷新）：每天推荐一首适合练口语的英文歌 + 推荐语 + 听法 + 3 个值得记的表达 + 本周歌单" width="64%" /></td>
   </tr>
   <tr>
     <td colspan="2" align="center"><sub>每日一听英文歌 · 30 首歌单按天推荐 / 为什么听 / 怎么听 / 3 个表达可朗读可收藏 / 本周歌单 / 每天听完可以打卡</sub></td>
@@ -61,13 +61,13 @@
     <td colspan="2" align="center"><sub>模考记录 · 历次模考自动存档 / 走势与对比上次 / 点一条回看小结或删除，随备份迁移</sub></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="docs/screenshots/vocab.png" alt="话题词伙：18 个高频话题、144 个地道搭配与例句，可朗读可收藏" width="62%" /></td>
+    <td colspan="2" align="center"><img src="docs/screenshots/vocab.png" alt="话题词伙（v3.24 刷新）：18 个高频话题、144 个地道搭配与例句，可朗读可收藏" width="62%" /></td>
   </tr>
   <tr>
     <td colspan="2" align="center"><sub>话题词伙 · 18 个高频话题 × 8 个地道表达与例句 / 朗读 / 一键收进我的表达本</sub></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="docs/screenshots/phrases.png" alt="我的表达本：从复盘和句型收藏里收集的好句，可朗读、删除、导出 txt" width="62%" /></td>
+    <td colspan="2" align="center"><img src="docs/screenshots/phrases.png" alt="我的表达本（v3.24 刷新）：搜索框 + 来源筛选 + 收集的好句，可朗读、删除、导出 txt" width="62%" /></td>
   </tr>
   <tr>
     <td colspan="2" align="center"><sub>我的表达本 · 复盘改写 / 示范答案 / 高分表达一键收藏，点句子用所选音色朗读，可导出 txt，随备份迁移</sub></td>
@@ -501,6 +501,7 @@ speaking-site/
 - [x] v3.6 录音草稿本机缓存：IndexedDB 自动保存录音 / 转写 / 语音指标，刷新或关闭后可「恢复草稿 / 丢弃」，7 天过期、按用户隔离、生成复盘或重录后清理，恢复后录音重新保存到服务端
 - [x] v3.7 AI 考官追问：`POST /api/followup`（大模型优先，离线模板回退：Part 1/2/3 模板 + 回答关键词 + 不重复追问）；复盘页追问区块（打字机动画、中文翻译、答题提示、换一个追问、朗读追问、写入 Markdown）；新增 `test_iter14.py`（35 项）
 - [x] v3.8 话题标记：薄弱话题 / 当季新题 / 保留题标记（题目面板一键切换 + 题季下拉），状态下拉新增三类筛选与数量，话题列表显示 ⚠ / 🆕 / 📚 图标；`profile.topic_marks` 服务端校验 / 隔离 / 备份恢复；新增 `test_iter15.py`（20 项）
+- [x] v3.24 文档截图刷新：用 8769 临时服务重新截取 `docs/screenshots/` 的 practice / review / report / song / vocab / phrases 六张截图（1296×841，反映话题标记、完整评估复盘、学习报告 PDF 按钮、30 首歌单、18 话题词伙、表达本搜索筛选），同步 README 图片 alt 说明与文档；截图总大小 2.0MB
 - [x] v3.23 备份恢复补齐模考记录：`restoreFile.onchange` 补传 `mocks`、状态 / toast 显示模考条数、恢复后写入本机模考缓存并刷新统计、备份说明文案更新；`app.js?v=79`
 - [x] v3.22 我的表达本搜索与来源筛选：搜索框（英文 / 中文 / 来源标签实时过滤，兼容中文输入法）+ 来源下拉（带各来源数量）+ 结果计数 + 空状态「清空筛选」；导出 txt 跟随筛选；补全 话题词伙 / 每日一听 来源标签；修复旧备份字符串 id 无法 JSON.parse 的兼容问题
 - [x] v3.21 每日一听歌单扩容：`SONG_DAILY` 从 24 首扩到 30 首（新增 You've Got a Friend / Three Little Birds / Roar / Castle on the Hill / Let It Go / What Makes You Beautiful，各含推荐语 / 听法 / 3 个表达 / 搜索词），编号自动 x/30；`extras.js?v=4`；`test_extras.py` 52 项
