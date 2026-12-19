@@ -17,6 +17,28 @@ let SERVER_STATS = null;
 
 /* 重点题收藏（在线同步服务端，离线时退回本机缓存） */
 const FAV = new Set();
+/* 我的表达本：收藏的好句 / 句型（在线同步服务端 /api/phrases，离线存本机缓存） */
+let PHRASE_BOOK = [];
+function phraseKey() { return scopedKey('manshuo.phrases.v1'); }
+function normPhrase(t) { return String(t || '').replace(/\s+/g, ' ').trim(); }
+function loadPhrasesLocal() {
+  try {
+    const raw = localStorage.getItem(phraseKey());
+    const arr = raw ? JSON.parse(raw) : [];
+    PHRASE_BOOK = Array.isArray(arr) ? arr.filter(x => x && typeof x.text === 'string') : [];
+  } catch (e) { PHRASE_BOOK = []; }
+}
+function savePhrasesLocal() {
+  try { localStorage.setItem(phraseKey(), JSON.stringify(PHRASE_BOOK)); } catch (e) {}
+}
+function phraseHas(text) {
+  const t = normPhrase(text);
+  return !!t && PHRASE_BOOK.some(p => normPhrase(p.text) === t);
+}
+function paintPhrasesDot() {
+  const dot = document.getElementById('phrasesDot');
+  if (dot) dot.classList.toggle('on', PHRASE_BOOK.length > 0);
+}
 (function loadFavLocal() {
   try {
     const raw = localStorage.getItem(scopedKey('manshuo.fav.v1'));
@@ -154,6 +176,9 @@ async function boot() {
     FAV.clear();
     (s.favorites || []).forEach(k => FAV.add(k));
     saveFavLocal();
+    PHRASE_BOOK = Array.isArray(s.phrases) ? s.phrases.filter(x => x && typeof x.text === 'string') : [];
+    savePhrasesLocal();
+    paintPhrasesDot();
     paintUserChip();
     Object.keys(HIST).forEach(k => delete HIST[k]);
     (s.reports || []).forEach(r => {
@@ -1365,6 +1390,10 @@ function renderProgressSheet(data, offline) {
             </button>`;
           }).join('')}
         </div>
+        ${weak.length >= 2 ? `<div class="rp-focus">
+          <div class="rp-focus-tx"><b>🎯 专项连练</b><small>按分数从低到高把这 ${weak.length} 题连着练完，练完自动汇总对比</small></div>
+          <button class="today-cta rp-focus-btn" id="focusStartBtn" type="button"><span class="today-cta-ic">▶</span><span class="today-cta-tx"><b>开始专项连练</b><small>${weak.length} 题 · 一题接一题</small></span></button>
+        </div>` : ''}
       </div>`;
     }
     if (!dims.length && !offline) {
@@ -1377,6 +1406,13 @@ function renderProgressSheet(data, offline) {
   box.querySelectorAll('.rp-weak-row[data-qid]').forEach(btn => {
     btn.onclick = () => { if (jumpToQuestion(btn.dataset.qid)) toast('已定位到这道题，再来一遍吧'); };
   });
+  const focusStart = document.getElementById('focusStartBtn');
+  if (focusStart) focusStart.onclick = () => {
+    const qids = weak.map(w => w.question_id);
+    const scored = weak.map(w => Number(w.total)).filter(v => isFinite(v));
+    const avg = scored.length ? scored.reduce((a, b) => a + b, 0) / scored.length : null;
+    startFocusQueue(qids, avg);
+  };
   box.querySelectorAll('.rp-part[data-part]').forEach(btn => {
     btn.onclick = () => {
       const view = btn.dataset.part;
@@ -1482,15 +1518,26 @@ function renderExpressions() {
   const wrap = el('div', 'panel');
   wrap.style.gridColumn = '1 / -1';
   wrap.appendChild(el('div', 'panel-head',
-    `<span class="panel-title">${esc(navName('exp'))} · 句型收藏</span><span class="panel-hint">${EXPRESSIONS.reduce((n, g) => n + g.items.length, 0)} 条 · 点击可朗读</span>`));
+    `<span class="panel-title">${esc(navName('exp'))} · 句型收藏</span><span class="panel-hint">${EXPRESSIONS.reduce((n, g) => n + g.items.length, 0)} 条 · 点击句子朗读，点 ＋ 收进「我的表达本」</span>`));
 
   const body = el('div', 'notes-body');
   const cols = el('div', 'exp-cols');
   EXPRESSIONS.forEach(g => {
     cols.appendChild(el('div', 'exp-item', `<div style="font-family:var(--serif);font-size:12px;color:var(--ink-3);letter-spacing:.14em">${esc(g.name)}</div>`));
     g.items.forEach(p => {
-      const it = el('div', 'exp-item', `${esc(p)}`);
-      it.onclick = () => speak(p, it);
+      const it = el('div', 'exp-item exp-line');
+      const tx = el('span', 'exp-txt', esc(p));
+      tx.onclick = () => speak(p, it);
+      const saved = phraseHas(p);
+      const st = el('button', 'exp-save' + (saved ? ' on' : ''), saved ? '★' : '＋');
+      st.type = 'button';
+      st.title = saved ? '已在我的表达本里' : '把这个句型收进我的表达本';
+      st.onclick = async (ev) => {
+        ev.stopPropagation();
+        if (await addPhrase(p, '高分表达')) { st.textContent = '★'; st.classList.add('on'); st.title = '已在我的表达本里'; }
+      };
+      it.appendChild(tx);
+      it.appendChild(st);
       cols.appendChild(it);
     });
   });
@@ -2187,9 +2234,131 @@ let recPending = null;
 let chunks = [];
 
 function openPractice(ctx) {
-  practiceState = Object.assign({ stage: 'ready' }, ctx);
+  const c = Object.assign({ stage: 'ready' }, ctx);
+  /* 普通练习（不是从学习报告点「专项连练」进来的）自动结束还没练完的专项队列 */
+  if (c.focusIdx == null) { c.focusIdx = -1; c.focusTotal = 0; focusQueue = null; }
+  practiceState = c;
   renderPracticeModal();
   $('#overlay').classList.add('show');
+}
+
+/* ---------------- 专项连练：把「最该重练的题」按分数从低到高一题一题连着练 ---------------- */
+let focusQueue = null;   // { qids, idx, results, prevAvg }
+
+function focusBadge(p) {
+  if (!p || p.focusIdx == null || p.focusIdx < 0) return '';
+  return `<span class="focus-chip" title="专项连练：把最该重练的题连着练完">🎯 专项连练 ${p.focusIdx + 1}/${p.focusTotal}</span>`;
+}
+
+function startFocusQueue(qids, prevAvg) {
+  const list = (qids || []).filter(q => locateQuestion(q));
+  if (!list.length) { toast('这些题暂时找不到，可能已从题库移除'); return; }
+  focusQueue = { qids: list, idx: 0, results: [], prevAvg: (prevAvg == null || !isFinite(Number(prevAvg))) ? null : Number(prevAvg) };
+  closeReportSheet();
+  openFocusCurrent();
+}
+
+function openFocusCurrent() {
+  const f = focusQueue;
+  if (!f) return;
+  while (f.idx < f.qids.length && !locateQuestion(f.qids[f.idx])) f.idx++;
+  if (f.idx >= f.qids.length) { focusQueue = null; closePractice(); toast('专项连练的题都已不在题库里了'); return; }
+  const loc = locateQuestion(f.qids[f.idx]);
+  state.view = loc.view;
+  const st = loc.view === 'part1' ? state.p1 : loc.view === 'part2' ? state.p2 : state.p3;
+  st.topic = loc.idx;
+  if (loc.part !== 2) st.qi = loc.qi;
+  state.catFilter = 'all';
+  state.search = '';
+  state.status = 'all';
+  state.editing = false;
+  render();
+  savePos();
+  const topic = loc.topic;
+  const base = { focusIdx: f.idx, focusTotal: f.qids.length };
+  if (loc.part === 2) {
+    openPractice(Object.assign({ topic, q: { zh: topic.cue, en: 'You should say: ' + (topic.bullets || []).join(' / '), a: topic.a }, qi: 0, sample: topic.a, p2: true }, base));
+  } else {
+    const q = (topic.qs || [])[loc.qi] || (topic.qs || [])[0];
+    openPractice(Object.assign({ topic, q, qi: loc.qi, sample: q.a }, base));
+  }
+}
+
+/* 复盘出分时把这道题的成绩记进连练队列（只记一次，回看历史不重复记） */
+function focusRecordResult(p) {
+  if (!p || p.focusIdx == null || p.focusIdx < 0 || p.focusRecorded || !p.report || !focusQueue) return;
+  p.focusRecorded = true;
+  focusQueue.results[p.focusIdx] = { qid: answerKey(p.topic.id, p.qi), total: Number(p.report.total) };
+}
+
+function openFocusSummary(p) {
+  const f = focusQueue;
+  if (!f || !p) return;
+  const items = f.qids.map((qid, i) => {
+    const res = f.results[i] || {};
+    const b = questionBrief(qid);
+    return { qid, total: res.total != null ? Number(res.total) : null };
+  });
+  const graded = items.filter(x => x.total != null);
+  const avg = graded.length ? graded.reduce((a, x) => a + x.total, 0) / graded.length : null;
+  p.focusSummary = { items, avg, prevAvg: f.prevAvg, done: graded.length, total: items.length };
+  p.stage = 'focusDone';
+  renderPracticeModal();
+}
+
+function renderFocusDoneModal(p, m) {
+  const s = p.focusSummary || { items: [], avg: null, prevAvg: null, done: 0, total: 0 };
+  const avg = s.avg != null ? s.avg.toFixed(1) : '—';
+  const delta = (s.avg != null && s.prevAvg != null && isFinite(s.prevAvg)) ? (s.avg - s.prevAvg) : null;
+  const deltaTxt = delta == null ? '第一次专项连练，这就是你的起点' : (Math.abs(delta) < 0.05 ? '和进入连练前持平，保持手感' : (delta > 0 ? `比进入连练前提高 ${delta.toFixed(1)} 分，进步了` : `比进入连练前低 ${Math.abs(delta).toFixed(1)} 分，别灰心，明天再来一轮`));
+  m.innerHTML = `
+    <div class="modal-head">
+      <span class="modal-title">🎯 专项连练完成</span>
+      <button class="modal-close" id="mClose">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="focus-done">
+        <div class="focus-done-ic">🎉</div>
+        <h3>连练完成！一共练了 ${s.done} / ${s.total} 题</h3>
+        <div class="focus-done-stats">
+          <div><small>本次平均</small><b>${avg}</b></div>
+          <div><small>进入前平均</small><b>${s.prevAvg != null && isFinite(s.prevAvg) ? Number(s.prevAvg).toFixed(1) : '—'}</b></div>
+          <div><small>对比</small><b class="${delta != null && delta > 0 ? 'up' : ''}">${delta == null ? '—' : (delta > 0 ? '+' : '') + delta.toFixed(1)}</b></div>
+        </div>
+        <p class="focus-done-note">${esc(deltaTxt)}。刚练完的这几道题，明天还可以从学习报告里点「专项连练」再过一遍；每道题按最近一次得分计算。</p>
+      </div>
+      <div class="focus-done-list">
+        ${s.items.map((x, i) => {
+          const b = questionBrief(x.qid);
+          if (!b) return `<div class="tl-row dead"><span class="tl-idx">${i + 1}</span><div class="tl-main"><b>这道题已不在题库里</b><small>${esc(x.qid)}</small></div><span class="tl-score">${x.total != null ? x.total.toFixed(1) : '—'}</span></div>`;
+          return `<button class="tl-row" type="button" data-qid="${esc(x.qid)}" title="点一下回到这道题">
+            <span class="tl-idx">${i + 1}</span>
+            <div class="tl-main">
+              <span class="tl-tags"><em class="tl-part" data-part="part${b.part}">${esc(b.partLabel)}</em><span>${esc(b.topic)}</span></span>
+              <b>${esc(b.ask)}</b>
+            </div>
+            <span class="tl-meta"><b class="tl-score">${x.total != null ? x.total.toFixed(1) : '—'}</b><small>${x.total != null ? '本次' : '未评分'}</small></span>
+          </button>`;
+        }).join('')}
+      </div>
+      <div class="rec-row">
+        <button class="btn primary" id="focusReportBtn" type="button">📊 查看学习报告</button>
+        <button class="btn ghost" id="focusAgainBtn" type="button">🔁 再连练一轮</button>
+        <button class="btn ghost" id="focusCloseBtn" type="button">完成，回到题目</button>
+      </div>
+    </div>`;
+  $('#mClose').onclick = closePractice;
+  $('#focusCloseBtn').onclick = closePractice;
+  $('#focusReportBtn').onclick = () => { closePractice(); openProgressSheet(); };
+  $('#focusAgainBtn').onclick = () => {
+    const qids = s.items.map(x => x.qid);
+    const prev = s.avg;
+    closePractice();
+    startFocusQueue(qids, prev);
+  };
+  m.querySelectorAll('.tl-row[data-qid]').forEach(btn => {
+    btn.onclick = () => { if (jumpToQuestion(btn.dataset.qid)) { closePractice(); toast('已定位到这道题，再来一遍吧'); } };
+  });
 }
 
 /* 把本次复盘整理成适合保存/打印的纯文本 */
@@ -2238,6 +2407,7 @@ function resetAttempt(p) {
   p.recStarted = false;
   p.phase = '';
   p.left = 0;
+  p.focusRecorded = false;
 }
 
 function closePractice() {
@@ -2253,6 +2423,7 @@ function closePractice() {
   releaseHistAudio(p);
   $('#overlay').classList.remove('show');
   practiceState = null;
+  focusQueue = null;   // 关掉练习浮层就结束本轮专项连练（复盘里点「下一题」时会先快照再重开）
 }
 
 /* ---------------- Part 2 草稿纸：准备 1 分钟时写关键词提纲（不评分，只存在本机，下次练同一张卡还在） ---------------- */
@@ -2280,10 +2451,15 @@ function renderPracticeModal() {
   if (!p) return;
   const m = $('#modal');
 
+  if (p.stage === 'focusDone') {
+    renderFocusDoneModal(p, m);
+    return;
+  }
+
   if (p.stage === 'ready') {
     m.innerHTML = `
       <div class="modal-head">
-        <span class="modal-title">练习 · ${esc(practiceKindName(p))}</span>
+        <span class="modal-title">练习 · ${esc(practiceKindName(p))}${focusBadge(p)}</span>
         <button class="modal-close" id="mClose">×</button>
       </div>
       <div class="modal-body">
@@ -2317,7 +2493,7 @@ function renderPracticeModal() {
   if (p.stage === 'running') {
     m.innerHTML = `
       <div class="modal-head">
-        <span class="modal-title">${p.phase === 'prep' ? '准备时间' : '作答中'}</span>
+        <span class="modal-title">${p.phase === 'prep' ? '准备时间' : '作答中'}${focusBadge(p)}</span>
         <button class="modal-close" id="mClose">×</button>
       </div>
       <div class="modal-body">
@@ -2349,7 +2525,7 @@ function renderPracticeModal() {
   if (p.stage === 'collect') {
     m.innerHTML = `
       <div class="modal-head">
-        <span class="modal-title">复盘 · 先把你说的写下来</span>
+        <span class="modal-title">复盘 · 先把你说的写下来${focusBadge(p)}</span>
         <button class="modal-close" id="mClose">×</button>
       </div>
       <div class="modal-body">
@@ -2430,9 +2606,12 @@ function renderPracticeModal() {
     const r = p.report;
     const histKey = answerKey(p.topic.id, p.qi);
     const hist = HIST[histKey] || [];
+    focusRecordResult(p);
+    const isFocus = p.focusIdx != null && p.focusIdx >= 0;
+    const isFocusLast = isFocus && p.focusIdx >= (p.focusTotal || 1) - 1;
     m.innerHTML = `
       <div class="modal-head">
-        <span class="modal-title">AI 复盘 · ${esc(practiceKindName(p))}
+        <span class="modal-title">AI 复盘 · ${esc(practiceKindName(p))}${focusBadge(p)}
           <span style="font-size:10px;color:var(--ink-3);letter-spacing:.04em;margin-left:8px">
             ${r.engine === 'llm' ? '大模型评分' : '本地规则评分'}
           </span>
@@ -2440,6 +2619,7 @@ function renderPracticeModal() {
         <button class="modal-close" id="mClose">×</button>
       </div>
       <div class="modal-body">
+        ${isFocus ? `<div class="focus-bar"><b>🎯 专项连练 · 第 ${p.focusIdx + 1} / ${p.focusTotal} 题</b><span>${isFocusLast ? '最后一题了，稳住！' : '练完这题接着下一道待提高题'}</span></div>` : ''}
         <div class="report-score">
           <div class="score-big">${r.total.toFixed(1)}<small> / 9</small></div>
           <div class="score-meta">${r.words} words · ${r.sentences} sentences<br/>平均句长 ${r.avgLen} 词 · 填充词 ${r.fillers} 处</div>
@@ -2468,12 +2648,12 @@ function renderPracticeModal() {
         </div>
         ${r.rewrite ? `
         <div class="report-block">
-          <h4 class="report-h4">改写成可背版本<button class="btn ghost mini read-btn" id="readRewriteBtn" type="button" title="朗读这段改写">▶ 朗读</button></h4>
+          <h4 class="report-h4">改写成可背版本<button class="btn ghost mini read-btn" id="readRewriteBtn" type="button" title="朗读这段改写">▶ 朗读</button><button class="btn ghost mini read-btn${phraseHas(r.rewrite) ? ' saved' : ''}" id="saveRewriteBtn" type="button" data-phrase="${esc(r.rewrite)}" title="把这段收进我的表达本">${phraseHas(r.rewrite) ? '★ 已收藏好句' : '＋ 收进表达本'}</button></h4>
           <div class="sample-box">${esc(r.rewrite)}</div>
         </div>` : ''}
         ${p.sample && String(p.sample).trim() ? `
         <div class="report-block">
-          <h4 class="report-h4">示范答案<button class="btn ghost mini read-btn" id="readSampleBtn" type="button" title="朗读示范答案">▶ 朗读范文</button></h4>
+          <h4 class="report-h4">示范答案<button class="btn ghost mini read-btn" id="readSampleBtn" type="button" title="朗读示范答案">▶ 朗读范文</button><button class="btn ghost mini read-btn${phraseHas(p.sample) ? ' saved' : ''}" id="saveSampleBtn" type="button" data-phrase="${esc(p.sample)}" title="把这篇范文收进我的表达本">${phraseHas(p.sample) ? '★ 已收藏好句' : '＋ 收进表达本'}</button></h4>
           <div class="sample-box">${esc(p.sample)}</div>
         </div>` : ''}
         ${hist.length > 1 ? `
@@ -2488,7 +2668,9 @@ function renderPracticeModal() {
           }).join('')}</div>
         </div>` : ''}
         <div class="rec-row">
-          <button class="btn primary" id="againBtn">再练一次</button>
+          ${isFocus && !isFocusLast ? `<button class="btn primary" id="focusNextBtn" type="button">下一题（${p.focusIdx + 2}/${p.focusTotal}）→</button>` : ''}
+          ${isFocus && isFocusLast ? `<button class="btn primary" id="focusDoneBtn" type="button">🎉 完成专项连练</button>` : ''}
+          <button class="btn ${isFocus ? 'ghost' : 'primary'}" id="againBtn" type="button">再练一次</button>
           <button class="btn ghost" id="saveAnsBtn">存为我的答案</button>
           <button class="btn ghost" id="copyBtn">复制复盘</button>
           <button class="btn ghost" id="downloadBtn">导出复盘 .txt</button>
@@ -2499,6 +2681,19 @@ function renderPracticeModal() {
     if (readRewriteBtn) readRewriteBtn.onclick = () => { if (r.rewrite) speak(r.rewrite, readRewriteBtn); };
     const readSampleBtn = $('#readSampleBtn');
     if (readSampleBtn) readSampleBtn.onclick = () => { if (p.sample) speak(p.sample, readSampleBtn); };
+    const saveRewriteBtn = $('#saveRewriteBtn');
+    if (saveRewriteBtn) saveRewriteBtn.onclick = () => { if (r.rewrite) addPhrase(r.rewrite, '复盘改写', saveRewriteBtn); };
+    const saveSampleBtn = $('#saveSampleBtn');
+    if (saveSampleBtn) saveSampleBtn.onclick = () => { if (p.sample) addPhrase(p.sample, '示范答案', saveSampleBtn); };
+    const focusNextBtn = $('#focusNextBtn');
+    if (focusNextBtn) focusNextBtn.onclick = () => {
+      const nextIdx = (p.focusIdx || 0) + 1;
+      const snap = focusQueue ? { qids: focusQueue.qids.slice(), results: focusQueue.results.slice(), prevAvg: focusQueue.prevAvg } : null;
+      closePractice();
+      if (snap) { focusQueue = Object.assign(snap, { idx: nextIdx }); openFocusCurrent(); }
+    };
+    const focusDoneBtn = $('#focusDoneBtn');
+    if (focusDoneBtn) focusDoneBtn.onclick = () => openFocusSummary(p);
     $('#downloadBtn').onclick = () => {
       const text = buildReportText(p);
       const name = `复盘-${(p.topic && p.topic.name) || '口语'}-${localDateKey()}.txt`;
@@ -2568,12 +2763,12 @@ function renderPracticeModal() {
         </div>` : ''}
         ${hr.rewrite ? `
         <div class="report-block">
-          <h4 class="report-h4">改写成可背版本<button class="btn ghost mini read-btn" id="histReadRewriteBtn" type="button" title="朗读这段改写">▶ 朗读</button></h4>
+          <h4 class="report-h4">改写成可背版本<button class="btn ghost mini read-btn" id="histReadRewriteBtn" type="button" title="朗读这段改写">▶ 朗读</button><button class="btn ghost mini read-btn${phraseHas(hr.rewrite) ? ' saved' : ''}" id="histSaveRewriteBtn" type="button" data-phrase="${esc(hr.rewrite)}" title="把这段收进我的表达本">${phraseHas(hr.rewrite) ? '★ 已收藏好句' : '＋ 收进表达本'}</button></h4>
           <div class="sample-box">${esc(hr.rewrite)}</div>
         </div>` : ''}
         ${p.sample && String(p.sample).trim() ? `
         <div class="report-block">
-          <h4 class="report-h4">示范答案<button class="btn ghost mini read-btn" id="histReadSampleBtn" type="button" title="朗读示范答案">▶ 朗读范文</button></h4>
+          <h4 class="report-h4">示范答案<button class="btn ghost mini read-btn" id="histReadSampleBtn" type="button" title="朗读示范答案">▶ 朗读范文</button><button class="btn ghost mini read-btn${phraseHas(p.sample) ? ' saved' : ''}" id="histSaveSampleBtn" type="button" data-phrase="${esc(p.sample)}" title="把这篇范文收进我的表达本">${phraseHas(p.sample) ? '★ 已收藏好句' : '＋ 收进表达本'}</button></h4>
           <div class="sample-box">${esc(p.sample)}</div>
         </div>` : ''}
         ${d.transcript ? `
@@ -2595,6 +2790,10 @@ function renderPracticeModal() {
     if (hReadRw) hReadRw.onclick = () => { if (hr.rewrite) speak(hr.rewrite, hReadRw); };
     const hReadSm = $('#histReadSampleBtn');
     if (hReadSm) hReadSm.onclick = () => { if (p.sample) speak(p.sample, hReadSm); };
+    const hSaveRw = $('#histSaveRewriteBtn');
+    if (hSaveRw) hSaveRw.onclick = () => { if (hr.rewrite) addPhrase(hr.rewrite, '复盘改写', hSaveRw); };
+    const hSaveSm = $('#histSaveSampleBtn');
+    if (hSaveSm) hSaveSm.onclick = () => { if (p.sample) addPhrase(p.sample, '示范答案', hSaveSm); };
     $('#histBackBtn').onclick = () => {
       releaseHistAudio(p);
       if (p.fromPanel) { closePractice(); return; }
@@ -3557,14 +3756,18 @@ function renderSettings() {
         answers: data.answers || {},
         profile: data.profile || null,
         reports: data.reports || [],
-        favorites: data.favorites || []
+        favorites: data.favorites || [],
+        phrases: data.phrases || []
       });
-      status(`恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘${r.favorites ? '、' + r.favorites + ' 条收藏' : ''}`, 'ok');
+      status(`恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘${r.favorites ? '、' + r.favorites + ' 条收藏' : ''}${r.phrases ? '、' + r.phrases + ' 句好句' : ''}`, 'ok');
       const s = await apiGet('/api/state');
       SERVER_STATS = s.stats || SERVER_STATS;
       FAV.clear();
       (s.favorites || []).forEach(k => FAV.add(k));
       saveFavLocal();
+      PHRASE_BOOK = Array.isArray(s.phrases) ? s.phrases.filter(x => x && typeof x.text === 'string') : [];
+      savePhrasesLocal();
+      paintPhrasesDot();
       const flat = {};
       Object.keys(s.answers || {}).forEach(k => { flat[k] = sanitizeAnswerHTML(s.answers[k].content || ''); });
       store.answers = Object.assign({}, store.answers, flat);
@@ -3577,7 +3780,7 @@ function renderSettings() {
       await loadProfile();
       render();
       renderSettings();
-      document.getElementById('setStatus').textContent = `恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘${r.favorites ? '、' + r.favorites + ' 条收藏' : ''}`;
+      document.getElementById('setStatus').textContent = `恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘${r.favorites ? '、' + r.favorites + ' 条收藏' : ''}${r.phrases ? '、' + r.phrases + ' 句好句' : ''}`;
     } catch (e) { status('恢复失败：' + e.message, 'err'); }
     ev.target.value = '';
   };
@@ -3628,6 +3831,7 @@ function openMenu() {
     </div>
     <div class="menu-list">
       <button class="menu-item" data-act="progress" type="button">学习报告<span>四维能力 · 成绩走势 · 待提高</span></button>
+      <button class="menu-item" data-act="phrases" type="button">我的表达本<span>收藏的好句 · 点击可朗读</span></button>
       <button class="menu-item" data-act="bank" type="button">我的题库<span>导入 / 导出 / 删除</span></button>
       <button class="menu-item" data-act="set" type="button">我的设置<span>导航名字 · 主题 · 考试日期</span></button>
       <button class="menu-item" data-act="ai" type="button">模型与密钥<span>${API.llm ? '已接入' : '还没填 Key'}</span></button>
@@ -3642,6 +3846,7 @@ function openMenu() {
       const act = b.dataset.act;
       closeMenu();
       if (act === 'progress') openProgressSheet();
+      if (act === 'phrases') openPhrasesSheet();
       if (act === 'bank') openBank();
       if (act === 'set') openSettings();
       if (act === 'ai') openAI();
@@ -3653,6 +3858,153 @@ function openMenu() {
 }
 function closeMenu() {
   document.getElementById('menuOverlay').classList.remove('show');
+}
+
+/* ---------------- 我的表达本（收藏好句 / 句型） ---------------- */
+async function addPhrase(text, source, btn) {
+  const clean = normPhrase(text).slice(0, 1200);
+  if (!clean) { toast('没有可以收藏的句子'); return false; }
+  if (phraseHas(clean)) { toast('这句已经在你的表达本里了'); if (btn) paintPhraseBtn(btn); return true; }
+  try {
+    if (API.on) {
+      const r = await apiSend('POST', '/api/phrases', { text: clean, source: source || '' });
+      if (r && r.item && !PHRASE_BOOK.some(p => p.id === r.item.id)) PHRASE_BOOK.unshift(r.item);
+      toast(r && r.existed ? '这句已经在你的表达本里了' : '已收进「我的表达本」，在左下角随时可以翻出来听');
+    } else {
+      PHRASE_BOOK.unshift({ id: Date.now() + Math.floor(Math.random() * 1000), text: clean, source: source || '手动收藏', created_at: new Date().toISOString() });
+      toast('已收进本机表达本（离线模式只保存在这个浏览器）');
+    }
+    savePhrasesLocal();
+    paintPhrasesDot();
+    if (btn) paintPhraseBtn(btn);
+    return true;
+  } catch (e) { toast('收藏失败：' + e.message); return false; }
+}
+function paintPhraseBtn(btn) {
+  if (!btn) return;
+  const saved = phraseHas(btn.dataset.phrase || '');
+  btn.textContent = saved ? '★ 已收藏好句' : '＋ 收进表达本';
+  btn.classList.toggle('saved', saved);
+}
+async function removePhrase(id) {
+  if (API.on && typeof id === 'number' && id < 1e12) {
+    try { await apiSend('DELETE', '/api/phrases/' + id); } catch (e) { toast('删除失败：' + e.message); return false; }
+  }
+  PHRASE_BOOK = PHRASE_BOOK.filter(p => p.id !== id);
+  savePhrasesLocal();
+  paintPhrasesDot();
+  return true;
+}
+async function refreshPhrases() {
+  if (!API.on) { loadPhrasesLocal(); return; }
+  try {
+    const d = await apiGet('/api/phrases');
+    PHRASE_BOOK = Array.isArray(d.phrases) ? d.phrases : [];
+    savePhrasesLocal();
+  } catch (e) { /* 保留本地缓存 */ }
+  paintPhrasesDot();
+}
+const PHRASE_SRC_LABEL = { '复盘改写': '复盘 · 改写', '示范答案': '示范答案', '高分表达': '高分表达', '手动收藏': '手动添加' };
+function fmtPhraseWhen(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d)) return '';
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+}
+function openPhrasesSheet() {
+  stopSpeak(true);
+  renderPhrasesSheet();
+  if (API.on) refreshPhrases().then(() => { if (document.getElementById('phrasesSheetMark')) renderPhrasesSheet(); });
+}
+function renderPhrasesSheet() {
+  const list = PHRASE_BOOK.slice();
+  const html = `
+    <span id="phrasesSheetMark" style="display:none"></span>
+    <p class="ai-lead">复盘里的「可背版本」「示范答案」和「高分表达」里点 ＋ 收进来的好句都在这里。点句子或「▶ 朗读」用你选好的朗读音色念一遍，考前翻一翻特别有用；在线时跟着账号走，也随备份一起迁移。</p>
+    <div class="ph-add">
+      <input id="phInput" type="text" maxlength="1200" placeholder="也可以手动贴一句好句或自己写的金句…" autocomplete="off">
+      <button class="btn primary mini" id="phAddBtn" type="button">＋ 收藏</button>
+    </div>
+    ${list.length ? `
+    <div class="ph-tools"><span>共 <b>${list.length}</b> 句 · 点句子就能听</span><button class="btn ghost mini" id="phExport" type="button">↓ 导出 .txt</button></div>
+    <div class="ph-list">
+      ${list.map((p, i) => `
+        <div class="ph-row" data-id="${p.id}">
+          <span class="ph-idx">${i + 1}</span>
+          <div class="ph-body">
+            <p class="ph-text" title="点一下朗读">${esc(p.text)}</p>
+            <small>${esc(PHRASE_SRC_LABEL[p.source] || p.source || '收藏')}${fmtPhraseWhen(p.created_at) ? ' · ' + esc(fmtPhraseWhen(p.created_at)) : ''}</small>
+          </div>
+          <button class="ph-play btn ghost mini" type="button" title="朗读这句">▶ 朗读</button>
+          <button class="ph-del btn ghost mini" type="button" title="从表达本移除">删除</button>
+        </div>`).join('')}
+    </div>` : `
+    <div class="sheet-empty">
+      <div class="sheet-empty-ic">📒</div>
+      <b>表达本还是空的</b>
+      <p>复盘报告里的「改写成可背版本 / 示范答案」旁边有「＋ 收进表达本」，左侧「高分表达」每句后面也有 ＋。把打动你的好句收进来，口语考试前翻两遍。</p>
+    </div>`}`;
+  const box = sheetShell('📒 我的表达本', `${list.length} 句`, html);
+  if (!box) return;
+  const input = box.querySelector('#phInput');
+  const addBtn = box.querySelector('#phAddBtn');
+  const doAdd = async () => {
+    const v = normPhrase(input.value);
+    if (!v) { toast('先写一句想收藏的话'); input.focus(); return; }
+    addBtn.disabled = true;
+    const ok = await addPhrase(v, '手动收藏');
+    addBtn.disabled = false;
+    if (ok) renderPhrasesSheet();
+  };
+  addBtn.onclick = doAdd;
+  input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); doAdd(); } });
+  let armed = null, tm = null;
+  box.querySelectorAll('.ph-row').forEach(row => {
+    const id = JSON.parse(row.dataset.id);
+    const ph = PHRASE_BOOK.find(p => String(p.id) === String(id));
+    if (!ph) return;
+    const textEl = row.querySelector('.ph-text');
+    const playBtn = row.querySelector('.ph-play');
+    const delBtn = row.querySelector('.ph-del');
+    textEl.onclick = () => speak(ph.text, playBtn);
+    playBtn.onclick = () => speak(ph.text, playBtn);
+    delBtn.onclick = async () => {
+      if (armed !== ph.id) {
+        armed = ph.id;
+        delBtn.textContent = '确认删除';
+        delBtn.classList.add('armed');
+        clearTimeout(tm);
+        tm = setTimeout(() => { armed = null; if (delBtn.isConnected) { delBtn.textContent = '删除'; delBtn.classList.remove('armed'); } }, 3000);
+        return;
+      }
+      clearTimeout(tm);
+      stopSpeak(true);
+      if (await removePhrase(ph.id)) {
+        toast('已从表达本移除');
+        const sc = box.querySelector('.sheet-body')?.scrollTop || 0;
+        renderPhrasesSheet();
+        const sb = document.querySelector('#sheetModal .sheet-body');
+        if (sb) sb.scrollTop = sc;
+      }
+    };
+  });
+  const ex = box.querySelector('#phExport');
+  if (ex) ex.onclick = () => {
+    const lines = ['【慢慢说 · 我的表达本】', `共 ${PHRASE_BOOK.length} 句 · 导出于 ${new Date().toLocaleString('zh-CN', { hour12: false })}`, ''];
+    PHRASE_BOOK.forEach((p, i) => {
+      lines.push(`${i + 1}. ${p.text}`);
+      const meta = [PHRASE_SRC_LABEL[p.source] || p.source || '', fmtPhraseWhen(p.created_at)].filter(Boolean).join(' · ');
+      if (meta) lines.push(`   （${meta}）`);
+      lines.push('');
+    });
+    const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `慢慢说-我的表达本-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    toast('表达本已导出为 txt');
+  };
 }
 
 /* 跳到某个自建主题（导入成功后 / 列表里点「去练习」），清掉筛选并展开它所在的「更多类别」分组 */
@@ -3907,6 +4259,7 @@ function renderBank() {
 document.addEventListener('click', (e) => {
   if (e.target.closest('#setOpen')) openSettings();
   if (e.target.closest('#bankOpen')) openBank();
+  if (e.target.closest('#phrasesOpen')) openPhrasesSheet();
   if (e.target.closest('#topMenu')) openMenu();
   if (e.target.id === 'setOverlay') closeSettings();
   if (e.target.id === 'bankOverlay') closeBank();
@@ -4277,6 +4630,8 @@ document.addEventListener('keydown', (e) => {
 /* ---------------- 启动 ---------------- */
 (async function start() {
   paintQuote();
+  loadPhrasesLocal();
+  paintPhrasesDot();
   render();
   await boot();
   render();
@@ -4286,6 +4641,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (location.hash === '#set') openSettings();
   if (location.hash === '#bank') openBank();
+  if (location.hash === '#phrases') openPhrasesSheet();
   if (API.on && !API.llm) console.info('[慢慢说] 后端已连接，但还没填 API Key，复盘使用本地规则引擎');
   /* 第一次进入的新用户自动打开分步新手引导 */
   if (API.on && ME && localStorage.getItem(onboardKey()) !== '1') {

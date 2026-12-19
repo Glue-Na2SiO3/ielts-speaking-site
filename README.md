@@ -10,8 +10,8 @@
 [![SQLite](https://img.shields.io/badge/SQLite-Local-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![Vanilla JS](https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?logo=javascript&logoColor=black)](#-技术架构)
 [![Local First](https://img.shields.io/badge/Local--First-Offline%20Ready-7C8A66)](#-隐私与安全)
-[![Tests](https://img.shields.io/badge/Tests-302%20passed-brightgreen)](#-测试与质量保障)
-[![Version](https://img.shields.io/badge/Version-v1.9.0-B4795C)]()
+[![Tests](https://img.shields.io/badge/Tests-333%20passed-brightgreen)](#-测试与质量保障)
+[![Version](https://img.shields.io/badge/Version-v2.0.0-B4795C)]()
 
 [✨ 功能亮点](#-功能亮点) · [🚀 快速开始](#-快速开始) · [🏗️ 技术架构](#-技术架构) · [📖 接口与数据表](#-接口说明) · [🧪 测试](#-测试与质量保障) · [🗺️ 后续计划](#-优化清单与路线图)
 
@@ -40,7 +40,13 @@
     <td colspan="2" align="center"><img src="docs/screenshots/report.png" alt="学习报告：平均分、最高分、四维能力平均分、最近成绩走势、三部分平均与最该重练的题" width="66%" /></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><sub>学习报告 · 四维能力（标出最弱项与下一步建议）/ 成绩走势 / 三部分平均 / 最该重练的题（点一题直接跳去重练）</sub></td>
+    <td colspan="2" align="center"><sub>学习报告 · 四维能力（标出最弱项与下一步建议）/ 成绩走势 / 三部分平均 / 最该重练的题（点一题直接跳去重练，或点「开始专项连练」连着练完）</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/screenshots/phrases.png" alt="我的表达本：从复盘和句型收藏里收集的好句，可朗读、删除、导出 txt" width="62%" /></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><sub>我的表达本 · 复盘改写 / 示范答案 / 高分表达一键收藏，点句子用所选音色朗读，可导出 txt，随备份迁移</sub></td>
   </tr>
 </table>
 
@@ -94,6 +100,8 @@
 - **每日任务自己定**：默认每天 **5 题**，想多练想少练都行——首页「每日任务」下拉和设置面板都能随时改（1 / 2 / 3 / 5 / 8 / 10 / 15 / 20 题），选完立刻生效并显示还差几题。
 - **学习报告（知道自己水平在哪、下一步练什么）**：点首页「平均分 · 报告↗」或菜单里的「学习报告」——一屏看到平均分 / 最高分 / 连续打卡 / 今日任务，**四项能力平均分**（流利度、词汇、语法、结构）自动标出最弱项并给一句针对性建议，**最近 12 次成绩走势**小柱图、**三个部分各自平均**（点一下直接切过去练），以及**最该重练的题**（按最近一次得分从低到高、低于目标分优先）；点任意一题直接跳回那道题重练。
 - **今日已练清单**：点首页「今天已练 · 清单↗」能看到今天练过的每一道题（所属部分、话题、题目、今天最后一次得分、今天复盘几次、时间），点任意一条立刻跳回那道题再练；今日任务达成时今日条亮起边框并轻庆祝一次（每个目标每天只提示一次，刷新不重复打扰）。
+- **专项连练**：学习报告「最该重练的题」下面有「▶ 开始专项连练」——按分数从低到高把这批题**一题接一题**练完：每道题复盘后主按钮变成「下一题（2/5）→」，标题和复盘里都有「🎯 专项连练 1/5」小徽章；全部练完弹出「专项连练完成」小结（本次平均 / 进入前平均 / 对比、每题本次得分），可一键「查看学习报告」「再连练一轮」或点某题回去重做。
+- **我的表达本（收藏好句 / 句型）**：复盘报告里的「改写成可背版本」「示范答案」旁边有「＋ 收进表达本」，左侧「高分表达」每句后面也有 ＋；左下角新增「我的表达本」（窄屏菜单里也有）可随时翻看——点句子或「▶ 朗读」用你选好的音色念一遍，也能手动贴一句、两步确认删除、导出 `.txt`。在线时按账号存在后端，随备份一起迁移；离线模式存本机。
 - **Part 2 草稿纸**：话题卡 1 分钟准备时可以在浮层里写**关键词提纲**（不评分、只存在本机），开始作答后草稿纸收成小窗可以边看边说；按话题自动保存，下次练同一张卡还在；开始练习前也能先展开写。
 - **今日目标进度条**：今天练了几题 / 每日目标、今日复盘次数、连续打卡、平均分、上次练习时间。
 - **最近 7 天趋势**：迷你柱状图一眼看出这周有没有偷懒。
@@ -294,7 +302,7 @@ speaking-site/
 .\.venv\Scripts\python.exe tools\run_tests.py tools\test_iter5.py
 ```
 
-最近一次运行：**18 个脚本 · 302 项检查 · 全部通过** ✅
+最近一次运行：**19 个脚本 · 333 项检查 · 全部通过** ✅
 
 | 脚本 | 覆盖内容 | 检查数 |
 | --- | --- | ---: |
@@ -316,6 +324,7 @@ speaking-site/
 | `test_iter10.py` | 收藏接口、用户隔离、幂等、404/401、删主题/删用户清理 | 11 |
 | `test_profile_custom.py` | 导航自定义名字保存/清洗/截断、页面主题校验、每日任务默认 5 与可选、朗读音色校验/清洗、用户隔离、备份恢复兼容 | 31 |
 | `test_progress.py` | 学习报告 `/api/progress`（四维平均、走势、三部分、最该重练、目标分与旧备份兼容）与 `/api/stats.today_items` 今日清单（去重、次数、排序、自建题计入、用户隔离） | 38 |
+| `test_phrases.py` | 我的表达本 `/api/phrases`（收藏、空白清洗、截断、同句去重、删除、用户隔离、401、备份恢复兼容旧格式、注销清理） | 31 |
 
 此外，关键前端交互已通过浏览器端到端验证：离线同步/旧缓存不复活、粘贴白名单防 XSS、编辑删空即清空、搜索防抖与中文输入法、位置记忆、随机不重复、提示音、快捷键、复盘导出、历史回看与录音回放、统计与 7 天趋势、收藏、模型密钥显示隐藏与校验、口令输入、离线弹窗关闭。
 
@@ -339,7 +348,7 @@ speaking-site/
 | POST | `/api/users` | 新建用户 `{name}`（1–20 字，重名 400） |
 | PATCH | `/api/users/{uid}` | 改自己称呼（只能改自己 403） |
 | DELETE | `/api/users/{uid}` | 注销用户（连人带记录/录音/收藏/密钥清理；最后一个用户 400） |
-| GET | `/api/state` | 当前用户全量状态：`user/answers/reports/favorites/stats/server` |
+| GET | `/api/state` | 当前用户全量状态：`user/answers/reports/favorites/phrases/stats/server` |
 | GET | `/api/stats` | 各 Part 进度、`today`、`reviews_today`、`streak`、`avg_total`、`last_report_at`、`last7`，以及今日已练清单 `today_items`（每题的今日最后一次得分与复盘次数，最新在前） |
 | GET | `/api/progress` | 学习报告：`reviews / graded / avg_total / best_total / target_band`、四维平均 `dims`、最弱项 `weakest_dim`、最近 12 次走势 `trend`、三部分平均 `by_part`、最该重练的题 `weak`（按最近一次得分从低到高，低于目标分优先）与 `weak_cutoff` |
 | GET / PUT | `/api/profile` | 当前用户设置：`exam_date / target_band / daily_goal / theme / nav_names / voice`（导航别名只收 `notes/part1/part2/part3/exp` 五个键，去空白后截断 12 字符；空字符串丢弃；非法主题 400；`voice` 为 `{lang, rate, name}`，`lang ∈ auto/en-US/en-GB/en-AU/en-CA/en-IN`，`rate` 夹在 0.6–1.3，`name` 最长 80 字符） |
@@ -352,14 +361,16 @@ speaking-site/
 | DELETE | `/api/topics/{id}` | 删除自建主题（连带题目/答案/复盘/收藏/录音文件；内置 400） |
 | PUT / DELETE | `/api/answers/{qid}` | 保存 / 删除答案（去标签无英文词视为清空） |
 | PUT / DELETE | `/api/favorites/{qid}` | 收藏 / 取消收藏重点题（幂等） |
+| GET / POST | `/api/phrases` | 我的表达本：列出收藏的好句 / 收藏一句 `{text, source?}`（压空白、去重、最长 1200 字符、每人最多 500 条；同句重复收藏返回 `existed: true`） |
+| DELETE | `/api/phrases/{id}` | 删除表达本里的一条收藏（只能删自己的，不存在 / 别人的 404） |
 | POST | `/api/review` | 复盘 `{question_id, transcript, band_hint?, recording_id?}` → 返回评分报告 |
 | GET | `/api/reports/{report_id}` | 查看历史复盘完整详情（只能看自己的；含转写与 `recording_id`） |
 | POST | `/api/practice` | multipart：`question_id` + `audio`（≤25MB，空文件 400）→ 存档 + 可选转写 |
 | GET | `/api/recordings/{id}/audio` | 回听自己的历史录音（音频流；别人的或不存在 404） |
 | GET | `/api/export/topic/{id}` | 导出当前主题纯文本（含参考范文与我的答案） |
 | GET | `/api/export/answers` | 导出全部答案纯文本（抬头含用户名/时间/题数） |
-| GET | `/api/backup` | 当前用户备份 JSON（`version: 3`：`user/profile/answers/reports/favorites`） |
-| POST | `/api/restore` | 恢复备份（校验、去重、兼容旧版轻量备份、剥离旧 `recording_id`、收藏校验） |
+| GET | `/api/backup` | 当前用户备份 JSON（`version: 3`：`user/profile/answers/reports/favorites/phrases`） |
+| POST | `/api/restore` | 恢复备份（校验、去重、兼容旧版轻量备份、剥离旧 `recording_id`、收藏与表达本按内容去重） |
 | GET | `/api/ai` | 读当前用户模型配置（密钥只回 `****后四位`）+ 可选服务商列表 |
 | PUT | `/api/ai` | 保存模型/密钥/转写配置，立即生效（密钥留空表示不修改） |
 | DELETE | `/api/ai/key` | 清空当前用户密钥，退回本地规则引擎 |
@@ -372,7 +383,7 @@ speaking-site/
 ## 🗄️ 数据表（SQLite，`data/app.db`）
 
 <details>
-<summary><b>展开查看 9 张表结构（点击展开）</b></summary>
+<summary><b>展开查看 10 张表结构（点击展开）</b></summary>
 
 启用 WAL 模式；`_migrate()` 自动兼容旧单用户库 → 多用户库。内置题库 `user_id=0`，用户自建主题 `user_id=用户id`。
 
@@ -385,6 +396,7 @@ speaking-site/
 | `reports` | `id PK`, `user_id`, `question_id`, `transcript`, `total`, `payload(JSON)`, `created_at` | 复盘记录；新报告 `payload` 含分项/点评/改写及 `recording_id` |
 | `recordings` | `id PK`, `user_id`, `question_id`, `path`(相对文件名), `bytes`, `transcript`, `created_at` | 录音存档；删除时同步清理磁盘文件 |
 | `favorites` | `user_id`, `question_id`, `created_at`，PK(`user_id`,`question_id`) | 重点题收藏；按用户隔离 |
+| `phrases` | `id PK`, `user_id`, `text`, `source`, `created_at`，唯一索引(`user_id`,`text`) | 我的表达本：收藏的好句 / 句型；按用户隔离，同句不重复；注销用户连带清理 |
 | `ai` | `user_id PK`, `data(JSON)` | 每用户模型/密钥配置（密钥不出后端） |
 | `meta` | `key PK`, `value` | 内部元信息（`seeded`、`seed_hash` 等） |
 
@@ -410,6 +422,7 @@ speaking-site/
 - [x] 四大主题皮肤（暖阳米 / 青竹林 / 海盐蓝 / 暮霞紫）、纸感底纹与微动效、今日一练、侧栏短句每日轮换
 - [x] 全题库 11,469 题补齐参考范文（话题卡独白 192 张全部有示范）；浏览器语音合成朗读音色可选（美 / 英 / 澳 / 加 / 印 / 自动）、全站可朗读；每日任务默认 5 题、首页快选
 - [x] 学习报告（四维能力 + 最弱项建议 + 成绩走势 + 三部分平均 + 最该重练的题一键跳转）、今日已练清单、达成每日任务庆祝、Part 2 草稿纸（本机保存）
+- [x] 专项连练（最该重练的题一题接一题连着练，复盘页「下一题」、连练完成小结对比前后平均）、我的表达本（复盘改写 / 示范答案 / 高分表达一键收藏，支持朗读、手动添加、两步删除、导出 txt、备份恢复）
 
 ### 后续可做 🧭
 - [ ] 练习设置：自定义准备/作答时长、Part 2 备注提纲
@@ -465,6 +478,7 @@ speaking-site/
 - `v1.7.0` **个性化与换肤**：左侧 5 个入口可自定义改名（`profile.nav_names` + 设置面板 + 入口 ✎ 快捷改名，全局生效）；我的题库导入支持默认分类、实时归类预览、中文分类标签与「去练习」一键定位；四套主题皮肤（暖阳米 / 青竹林 / 海盐蓝 / 暮霞紫）+ 纸感底纹、分类强调色、卡片与弹层微动效；今日条新增「今日一练」随机抽未练题；侧栏英文短句按天轮换；`/api/profile` 扩展 `theme` / `nav_names` 并纳入备份恢复白名单
 - `v1.8.0` **全题库范文 + 朗读音色 + 每日任务**：11,469 题全部补齐参考范文（话题卡独白 180 张无范文卡片逐卡原创约 120 词示范，Part 1/3 扩展题按题型生成）；浏览器自带语音合成朗读（不花 token），可选美式/英式/澳式/加拿大/印度/自动口音、4 档语速与具体系统音色，支持试听与按句排队朗读，听示范/听我的/听范文、练习前、复盘与历史复盘的范文和改写都能读；每日任务默认改为 5 题，首页今日条可直接快选（1–20 题），老用户旧默认值 3 一次性迁移到 5
 - `v1.9.0` **学生视角：知道练什么、练得怎样、下次练哪道**：新增 `GET /api/progress` 学习报告（平均/最高分、四项能力平均并标出最弱项与建议、最近 12 次成绩走势、三部分各自平均可点切分类、最该重练的题一键跳转）与 `GET /api/stats.today_items` 今日已练清单（点「今天已练 / 平均分」打开，点条目或待提高题直接跳回该题重练）；达成每日任务今日条亮框并轻庆祝一次；Part 2 准备阶段新增「关键词提纲草稿纸」（不评分、本机按话题保存、作答时小窗可看）；菜单与窄屏都可进入学习报告；新增 `test_progress.py`（38 项）
+- `v2.0.0` **专项连练 + 我的表达本**：学习报告底部新增「▶ 开始专项连练」，把最该重练的题按分数从低到高一题接一题练完，复盘主按钮变「下一题 →」，标题带「🎯 专项连练 x/y」徽章，练完出完成小结（本次平均 / 进入前平均 / 对比、每题得分，可查看学习报告或再练一轮）；新增 `phrases` 表与 `GET/POST/DELETE /api/phrases`（我的表达本：去重、压空白、最长 1200 字、每人最多 500 条），复盘「可背版本 / 示范答案」与「高分表达」一键收进表达本，支持点句朗读、手动添加、两步删除、导出 txt、随备份恢复与注销清理；新增 `test_phrases.py`（31 项）
 
 </details>
 
