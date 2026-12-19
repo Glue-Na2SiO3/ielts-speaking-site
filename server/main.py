@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.10.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.11.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -64,11 +64,18 @@ async def security_headers(request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
-    if request.url.path.startswith("/api/"):
+    path = request.url.path
+    if path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
-    elif request.url.path in ("/", "/index.html", "/data.js", "/app.js", "/styles.css"):
-        # 前端与题库文件每次都向服务端确认是否有更新，避免大题库更新后浏览器仍用旧缓存
+    elif path in ("/", "/index.html"):
+        # 入口页每次确认，保证能拿到最新 ?v= 版本号
         response.headers["Cache-Control"] = "no-cache"
+    elif path in ("/data.js", "/app.js", "/styles.css", "/extras.js"):
+        # 带 ?v= 版本号的静态资源可以长缓存（一年、immutable）；无版本号仍每次确认，避免旧缓存
+        if "v=" in (request.url.query or ""):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "no-cache"
     return response
 
 

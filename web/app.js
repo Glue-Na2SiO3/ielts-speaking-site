@@ -127,19 +127,51 @@ async function readError(r) {
   return err;
 }
 
-async function apiGet(path) {
-  const r = await fetch(path, { headers: apiHeaders(), cache: 'no-store' });
+/* v3.11 弱网 / 超时保护：普通请求 25 秒、AI 复盘与追问 70 秒、录音上传 120 秒，超时给出中文提示并走降级 */
+const API_TIMEOUT = 25000;
+function apiTimeoutFor(path) {
+  if (/^\/api\/(review|followup|ai\/test)/.test(path)) return 70000;
+  if (/^\/api\/practice/.test(path)) return 120000;
+  return API_TIMEOUT;
+}
+async function fetchTimed(url, opt, ms) {
+  const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  let timer = 0;
+  if (ctl) {
+    opt = Object.assign({}, opt, { signal: ctl.signal });
+    timer = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, ms);
+  }
+  try {
+    return await fetch(url, opt);
+  } catch (e) {
+    if (ctl && ctl.signal && ctl.signal.aborted) {
+      const err = new Error('请求超时（' + Math.max(1, Math.round(ms / 1000)) + ' 秒），请检查网络或稍后重试');
+      err.timeout = true;
+      throw err;
+    }
+    if (e && (e.name === 'AbortError' || /aborted|timeout/i.test(String(e.message || '')))) {
+      const err = new Error('请求超时（' + Math.max(1, Math.round(ms / 1000)) + ' 秒），请检查网络或稍后重试');
+      err.timeout = true;
+      throw err;
+    }
+    throw e;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+async function apiGet(path, timeoutMs) {
+  const r = await fetchTimed(path, { headers: apiHeaders(), cache: 'no-store' }, timeoutMs || apiTimeoutFor(path));
   if (!r.ok) throw await readError(r);
   return r.json();
 }
 
-async function apiSend(method, path, body, isForm) {
+async function apiSend(method, path, body, isForm, timeoutMs) {
   const headers = isForm
     ? Object.assign({}, API.token ? { 'X-Access-Token': API.token } : {}, UID ? { 'X-User-Id': UID } : {})
     : apiHeaders();
   const opt = { method, headers };
   if (body !== undefined) opt.body = isForm ? body : JSON.stringify(body);
-  const r = await fetch(path, opt);
+  const r = await fetchTimed(path, opt, timeoutMs || apiTimeoutFor(path));
   if (!r.ok) throw await readError(r);
   return r.json();
 }
@@ -216,8 +248,8 @@ async function boot() {
       return;
     }
     API.on = false;
-    setSync('离线模式 · 数据只存本机浏览器', 'warn');
-    showOfflineBar();
+    setSync(e && e.timeout ? '连接超时 · 已切到离线模式（数据先存本机）' : '离线模式 · 数据只存本机浏览器', 'warn');
+    showOfflineBar(e && e.timeout ? '连接本机服务超时，已先切到离线模式（练习记录暂时存浏览器里）' : undefined);
   }
 }
 

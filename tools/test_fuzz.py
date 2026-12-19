@@ -111,7 +111,8 @@ def r_profile():
     body = {}
     exp400 = False
     exp422 = False
-    for key in random.sample(["exam_date", "target_band", "daily_goal", "theme", "nav_names", "voice"], k=random.randint(1, 4)):
+    for key in random.sample(["exam_date", "target_band", "daily_goal", "theme", "nav_names", "voice",
+                              "scoring_strict", "auto_play", "review_mode", "topic_marks"], k=random.randint(1, 5)):
         if key == "exam_date":
             v = random.choice(["", "2027-01-09", "2026-12-31", "bad", "2026-13-40", "x" * 30])
             body[key] = v
@@ -162,8 +163,58 @@ def r_profile():
                 exp400 = True
             elif "rate" in v and (not isinstance(v["rate"], (int, float)) or isinstance(v["rate"], bool)):
                 exp400 = True
-    expected = 400 if exp400 else (422 if exp422 else 200)
+        elif key == "scoring_strict":
+            v = random.choice(["lenient", "standard", "strict", "bad", "", 123, None])
+            body[key] = v
+            if v in ("bad", ""):
+                exp400 = True
+            elif v == 123:
+                exp422 = True
+        elif key == "auto_play":
+            v = random.choice([True, False, "yes", "no", 1, 0, "maybe", None])
+            body[key] = v
+            if v == "maybe":
+                exp422 = True
+        elif key == "review_mode":
+            v = random.choice(["full", "quick", "bad", "", "FULL", 123, None])
+            body[key] = v
+            if v in ("bad", "", "FULL"):
+                exp400 = True
+            elif v == 123:
+                exp422 = True
+        elif key == "topic_marks":
+            v = random.choice([
+                {"weak": ["p1-01", " p1-02 ", "p1-01", 5, ""], "new": ["p2-01"], "keep": []},
+                {"weak": [], "new": [], "keep": [], "unknown": ["x"]},
+                {"weak": "not-a-list", "new": None, "keep": {"a": 1}},
+                {"weak": ["x" * 120], "new": ["n"] * 3, "keep": ["p3-01"]},
+                {}, ["p1-01"], "abc", 123,
+            ])
+            body[key] = v
+            if v is not None and not isinstance(v, dict):
+                exp422 = True
+    # Pydantic 的类型校验先于 _profile_patch 的业务校验，所以 422 优先
+    expected = 422 if exp422 else (400 if exp400 else 200)
     return body, expected
+
+
+def r_followup():
+    qid = random.choice(["p1-01#0", "p2-01#0", "p3-01#0", "nope#0", ""])
+    tr = random.choice([
+        "", "   ", "yes",
+        "I usually go to the library because it is quiet. " * 3,
+        "a" * 9000,
+        "I am agree with <script>alert(1)</script>.",
+        "我喜欢图书馆因为很安静，室友也经常一起来。",
+        "My roommate and I often study together and grab coffee afterwards.",
+    ])
+    asked = random.choice([[], ["You mentioned the library. Could you tell me a bit more about it?"],
+                           ["q%d" % i for i in range(12)], "abc", [1, 2]])
+    body = {"question_id": qid, "transcript": tr}
+    if random.random() < 0.85:
+        body["asked"] = asked
+    exp422 = ("asked" in body and not (isinstance(asked, list) and all(isinstance(x, str) for x in asked))) or len(tr) > 8000
+    return body, exp422
 
 
 def r_mock():
@@ -201,8 +252,8 @@ def r_mock():
 for rnd in range(1, ROUNDS + 1):
     uid = random.choice([UA, UA, UB, None, 999999, "abc"])
     act = random.choices(
-        ["get", "profile", "answer", "fav", "review", "phrase", "mock", "import", "restore", "misc"],
-        weights=[26, 12, 12, 8, 12, 10, 10, 4, 3, 3], k=1)[0]
+        ["get", "profile", "answer", "fav", "review", "phrase", "mock", "import", "restore", "followup", "misc"],
+        weights=[22, 13, 11, 7, 11, 9, 9, 4, 3, 8, 3], k=1)[0]
 
     if act == "get":
         path = random.choice([
@@ -214,14 +265,15 @@ for rnd in range(1, ROUNDS + 1):
             "/api/mocks/abc", "/api/mocks/1", f"/api/reports/{random.randint(1, 30)}", "/api/nope",
         ])
         st, d, _ = call("GET", path, uid=uid)
-        if uid in (None, 999999, "abc"):
+        if path == "/api/nope":
+            # 不存在的路由不经过鉴权依赖，带不带用户头都是 404
+            check_round(rnd, st == 404, f"不存在的路由应 404，实际 {st}", d)
+        elif uid in (None, 999999, "abc"):
             # 未带用户头 / 无效用户：除 health 外都应 401
             if path == "/api/health":
                 good(st, d, f"GET {path}", rnd, (200,))
             else:
                 check_round(rnd, st == 401, f"GET {path} 未授权应 401，实际 {st}", d)
-        elif path == "/api/nope":
-            check_round(rnd, st == 404, f"不存在的路由应 404，实际 {st}", d)
         elif path.startswith("/api/mocks?limit=999"):
             check_round(rnd, st in (200, 422), f"GET {path} 应 200 或 422，实际 {st}", d)
         elif path.startswith("/api/questions/") or path.startswith("/api/mocks/abc") or path.startswith("/api/topics/u999c1-01") or "nope" in path or "u999c1-99" in path:
@@ -250,8 +302,37 @@ for rnd in range(1, ROUNDS + 1):
                 check_round(rnd, isinstance(nn, dict) and set(nn.keys()) <= {"notes", "part1", "part2", "part3", "exp"} and all(isinstance(v, str) and 0 < len(v) <= 12 for v in nn.values()), "profile.nav_names 不合法", nn)
                 vc = p.get("voice")
                 check_round(rnd, isinstance(vc, dict) and vc.get("lang") in LANGS and 0.6 <= float(vc.get("rate", 0)) <= 1.3 and len(str(vc.get("name", ""))) <= 80, "profile.voice 不合法", vc)
+                check_round(rnd, p.get("scoring_strict") in ("lenient", "standard", "strict"), "profile.scoring_strict 不合法", p.get("scoring_strict"))
+                check_round(rnd, isinstance(p.get("auto_play"), bool), "profile.auto_play 应为 bool", p.get("auto_play"))
+                check_round(rnd, p.get("review_mode") in ("full", "quick"), "profile.review_mode 不合法", p.get("review_mode"))
+                tm = p.get("topic_marks")
+                check_round(rnd, isinstance(tm, dict) and set(tm.keys()) == {"weak", "new", "keep"}
+                            and all(isinstance(tm[k], list) and len(tm[k]) <= 800 and len(tm[k]) == len(set(tm[k]))
+                                    and all(isinstance(x, str) and 0 < len(x) <= 80 for x in tm[k]) for k in ("weak", "new", "keep")),
+                            "profile.topic_marks 不合法", tm)
         else:
             check_round(rnd, st in (400, 422), f"PUT /api/profile 非法请求期望 400/422 实际 {st} body={body}", d)
+
+    elif act == "followup":
+        body, exp422 = r_followup()
+        fuid = UA if random.random() < 0.8 else uid
+        st, d, _ = call("POST", "/api/followup", body, uid=fuid)
+        if fuid not in (UA, UB):
+            check_round(rnd, st == 401, f"POST /api/followup 无效用户应 401，实际 {st}", d)
+        elif exp422:
+            check_round(rnd, st == 422, f"POST /api/followup 非法请求期望 422 实际 {st} body={str(body)[:80]}", d)
+        elif body.get("question_id") in ("", "nope#0"):
+            # 题号不存在（含空题号）先返回 404，再校验回答是否为空
+            check_round(rnd, st == 404, f"POST /api/followup 不存在题 / 空题号应 404，实际 {st}", d)
+        elif not body.get("transcript", "").strip():
+            check_round(rnd, st == 400, f"POST /api/followup 空回答应 400，实际 {st}", d)
+        else:
+            good(st, d, "POST /api/followup", rnd, (200,))
+            if st == 200:
+                check_round(rnd, isinstance(d.get("question_en"), str) and "?" in d["question_en"]
+                            and d.get("engine") in ("rule", "llm") and d.get("part") in (1, 2, 3)
+                            and isinstance(d.get("question_zh"), str) and d["question_zh"],
+                            "followup 返回不完整", d)
 
     elif act == "answer":
         qid = r_qid(0.75)
@@ -431,14 +512,23 @@ def worker(wid):
     for i in range(15):
         k = random.random()
         try:
-            if k < 0.35:
+            if k < 0.28:
                 st, d, _ = call("PUT", "/api/answers/" + quote("p1-01#0", safe=""), {"content": f"Worker {wid} round {i} wrote this English sentence for concurrency testing."}, uid=UB)
-            elif k < 0.6:
+            elif k < 0.48:
                 st, d, _ = call("PUT", "/api/favorites/p1-02%230", uid=UB)
-            elif k < 0.85:
+            elif k < 0.68:
                 st, d, _ = call("POST", "/api/phrases", {"text": f"Concurrency phrase {wid}-{i} for testing.", "source": "巡检"}, uid=UB)
-            else:
+            elif k < 0.82:
                 st, d, _ = call("POST", "/api/mocks", {"avg": 6.5, "done": 6, "total": 6, "part_avg": {"1": 6.5, "2": 6.5, "3": 6.5}, "items": []}, uid=UB)
+            elif k < 0.92:
+                st, d, _ = call("PUT", "/api/profile", {
+                    "review_mode": "quick" if i % 2 else "full",
+                    "auto_play": bool(i % 2),
+                    "scoring_strict": ["lenient", "standard", "strict"][(wid + i) % 3],
+                    "topic_marks": {"weak": ["p1-01", f"p3-0{i % 3}"], "new": [f"p2-0{i % 3}"], "keep": []},
+                }, uid=UB)
+            else:
+                st, d, _ = call("POST", "/api/followup", {"question_id": "p3-01#0", "transcript": "I usually go to the library because it is quiet and I can focus on my reading.", "asked": []}, uid=UB)
             if st != 200:
                 conc_errors.append(f"w{wid}#{i} status={st} {str(d)[:80]}")
         except Exception as e:  # noqa: BLE001
