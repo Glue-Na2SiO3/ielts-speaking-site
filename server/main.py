@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.7.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.8.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -265,7 +265,7 @@ def topics(part: int | None = Query(default=None, ge=1, le=3),
 
 # ---------------- 用户设置 ----------------
 NAV_NAME_KEYS = ("notes", "part1", "part2", "part3", "exp")
-PROFILE_KEYS = ("exam_date", "target_band", "daily_goal", "theme", "nav_names", "voice", "scoring_strict", "auto_play")
+PROFILE_KEYS = ("exam_date", "target_band", "daily_goal", "theme", "nav_names", "voice", "scoring_strict", "auto_play", "topic_marks")
 THEMES = ("warm", "forest", "ocean", "dusk")
 # 打分严格度：rule 评分整体偏移（宽松 +0.4 / 标准 0 / 严格 -0.4），大模型评分也会收到对应口吻提示
 STRICT_LEVELS = ("lenient", "standard", "strict")
@@ -284,6 +284,7 @@ class ProfileIn(BaseModel):
     voice: dict | None = None
     scoring_strict: str | None = Field(default=None, max_length=16)
     auto_play: bool | None = None
+    topic_marks: dict | None = None
 
 
 @app.get("/api/profile", dependencies=[Depends(auth)])
@@ -333,6 +334,19 @@ def _profile_patch(body: ProfileIn) -> dict:
     if "scoring_strict" in patch:
         if patch["scoring_strict"] not in STRICT_LEVELS:
             raise HTTPException(status_code=400, detail="打分严格度只能是 " + " / ".join(STRICT_LEVELS))
+    if "topic_marks" in patch:
+        raw_marks = patch["topic_marks"] if isinstance(patch["topic_marks"], dict) else {}
+        clean_marks: dict[str, list[str]] = {}
+        for key in ("weak", "new", "keep"):
+            vals = raw_marks.get(key) if isinstance(raw_marks.get(key), list) else []
+            seen: list[str] = []
+            for v in vals[:800]:
+                if isinstance(v, str) and v.strip():
+                    val = v.strip()[:80]
+                    if val not in seen:
+                        seen.append(val)
+            clean_marks[key] = seen
+        patch["topic_marks"] = clean_marks
     return patch
 
 

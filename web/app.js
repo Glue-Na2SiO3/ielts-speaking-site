@@ -1890,6 +1890,71 @@ function currentData() {
   return { list: PART3, st: state.p3, kind: 'p3' };
 }
 
+/* ---------------- 话题标记：薄弱 / 当季新题 / 保留题（v3.8，存 profile.topic_marks，离线也存本机） ---------------- */
+function normMarks(m) {
+  m = (m && typeof m === 'object') ? m : {};
+  const uniq = a => Array.from(new Set((Array.isArray(a) ? a : []).filter(x => typeof x === 'string' && x.trim()).map(x => x.trim().slice(0, 80))));
+  return { weak: uniq(m.weak), new: uniq(m.new), keep: uniq(m.keep) };
+}
+function marksOf() {
+  if (!PROF.topic_marks || typeof PROF.topic_marks !== 'object') PROF.topic_marks = { weak: [], new: [], keep: [] };
+  return PROF.topic_marks;
+}
+function hasTopicMark(kind, id) {
+  const m = marksOf();
+  return Array.isArray(m[kind]) && m[kind].indexOf(id) >= 0;
+}
+function persistTopicMarks() {
+  PROF.topic_marks = normMarks(PROF.topic_marks);
+  try { localStorage.setItem(profileKey(), JSON.stringify(PROF)); } catch (e) {}
+  if (API.on) apiSend('PUT', '/api/profile', { topic_marks: PROF.topic_marks }).catch(() => {});
+}
+function toggleWeakMark(id) {
+  const m = marksOf();
+  m.weak = Array.isArray(m.weak) ? m.weak : [];
+  const i = m.weak.indexOf(id);
+  if (i >= 0) m.weak.splice(i, 1); else m.weak.push(id);
+  persistTopicMarks();
+  return i < 0;
+}
+function setSeasonMark(id, val) {
+  const m = marksOf();
+  m.new = (Array.isArray(m.new) ? m.new : []).filter(x => x !== id);
+  m.keep = (Array.isArray(m.keep) ? m.keep : []).filter(x => x !== id);
+  if (val === 'new') m.new.push(id);
+  if (val === 'keep') m.keep.push(id);
+  persistTopicMarks();
+}
+function topicMarkRowHTML(topicId) {
+  const weak = hasTopicMark('weak', topicId);
+  const season = hasTopicMark('new', topicId) ? 'new' : (hasTopicMark('keep', topicId) ? 'keep' : '');
+  return `<div class="topic-mark-row" data-tid="${esc(topicId)}">
+    <span class="mark-label">话题标记</span>
+    <button class="mark-chip weak${weak ? ' on' : ''}" id="weakBtn" type="button" title="标为薄弱话题后，可在左侧「全部状态」里只看薄弱话题">${weak ? '⚠ 已标薄弱' : '⚠ 标为薄弱'}</button>
+    <label class="mark-season">题季
+      <select id="seasonSel" title="标记当季新题 / 保留题（只影响你的筛选，不改题库）">
+        <option value="" ${season === '' ? 'selected' : ''}>未标记</option>
+        <option value="new" ${season === 'new' ? 'selected' : ''}>🆕 当季新题</option>
+        <option value="keep" ${season === 'keep' ? 'selected' : ''}>📚 保留题</option>
+      </select>
+    </label>
+  </div>`;
+}
+function bindTopicMarkControls(root, topicId) {
+  const wb = root.querySelector('#weakBtn');
+  if (wb) wb.onclick = () => {
+    const on = toggleWeakMark(topicId);
+    toast(on ? '已标为薄弱话题，可用左侧「全部状态 → ⚠ 薄弱话题」只看这些题' : '已取消薄弱标记');
+    render();
+  };
+  const ss = root.querySelector('#seasonSel');
+  if (ss) ss.onchange = () => {
+    setSeasonMark(topicId, ss.value);
+    toast(ss.value === 'new' ? '已标为当季新题' : (ss.value === 'keep' ? '已标为保留题' : '已取消题季标记'));
+    render();
+  };
+}
+
 function filteredList(list) {
   const kw = state.search.trim().toLowerCase();
   return list.filter(t => {
@@ -1914,6 +1979,7 @@ function filteredList(list) {
       if (t.qs) return !t.qs.every((_, i) => hasAnswer(t.id, i));
       return !hasAnswer(t.id, 0);
     }
+    if (state.status === 'weak' || state.status === 'new' || state.status === 'keep') return hasTopicMark(state.status, t.id);
     return true;
   });
 }
@@ -2001,6 +2067,9 @@ function renderPracticeView() {
         <option value="fav" ${state.status === 'fav' ? 'selected' : ''}>★ 已收藏</option>
         <option value="done" ${state.status === 'done' ? 'selected' : ''}>已练习</option>
         <option value="todo" ${state.status === 'todo' ? 'selected' : ''}>未练习</option>
+        <option value="weak" ${state.status === 'weak' ? 'selected' : ''}>⚠ 薄弱话题（${(marksOf().weak || []).length}）</option>
+        <option value="new" ${state.status === 'new' ? 'selected' : ''}>🆕 当季新题（${(marksOf().new || []).length}）</option>
+        <option value="keep" ${state.status === 'keep' ? 'selected' : ''}>📚 保留题（${(marksOf().keep || []).length}）</option>
       </select>
     </div>`;
   left.appendChild(filters);
@@ -2020,7 +2089,7 @@ function renderPracticeView() {
     row.innerHTML = `
       <span class="topic-num">${String(idx + 1).padStart(2, '0')}</span>
       <span class="topic-body">
-        <span class="topic-name">${esc(t.name)} <em class="topic-cat">${esc(t.cat || '我的题库')}</em></span>
+        <span class="topic-name">${esc(t.name)}${hasTopicMark('weak', t.id) ? ' <span class="mark-ic weak" title="薄弱话题">⚠</span>' : ''}${hasTopicMark('new', t.id) ? ' <span class="mark-ic new" title="当季新题">🆕</span>' : ''}${hasTopicMark('keep', t.id) ? ' <span class="mark-ic keep" title="保留题">📚</span>' : ''} <em class="topic-cat">${esc(t.cat || '我的题库')}</em></span>
         <span class="topic-sub">${saved} / ${all} ${isP2 ? '篇' : '题'}已练习${t.en ? ' · ' + esc(t.en) : ''}</span>
       </span>
       <span class="tick ${done ? 'done' : part ? 'part' : ''}">${done ? '✓' : ''}</span>`;
@@ -2119,6 +2188,7 @@ function renderQPanel(topic, st) {
         <button class="btn primary" id="editBtn">${state.editing ? '完成编辑' : '编辑答案'}</button>
       </div>
     </div>
+    ${topicMarkRowHTML(topic.id)}
 
     <div class="answer-body">
       <p class="q-zh">${esc(q.zh)}</p>
@@ -2226,6 +2296,7 @@ function renderQPanel(topic, st) {
   };
   $('#practiceBtn', box).onclick = () => openPractice({ topic, q, qi, sample: q.a });
   $('#favBtn', box).onclick = () => toggleFavorite(key);
+  bindTopicMarkControls(box, topic.id);
   const histBtn = $('#histOpenBtn', box);
   if (histBtn) histBtn.onclick = () => openHistoryFromPanel({ p2: false, topic, qi, q, sample: q.a, rid: past[0].id });
   $('#editBtn', box).onclick = () => {
@@ -2310,6 +2381,7 @@ function renderPart2Panel(topic) {
         <button class="btn primary" id="editBtn">${state.editing ? '完成编辑' : '编辑答案'}</button>
       </div>
     </div>
+    ${topicMarkRowHTML(topic.id)}
     <div class="answer-body">
       <p class="q-zh">${esc(topic.cue)}</p>
       <p class="q-en">You should say:</p>
@@ -2383,6 +2455,7 @@ function renderPart2Panel(topic) {
   }
   $('#practiceBtn', box).onclick = () => openPractice({ topic, q: { zh: topic.cue, en: 'You should say: ' + topic.bullets.join(' / '), a: topic.a }, qi: 0, sample: topic.a, p2: true });
   $('#favBtn', box).onclick = () => toggleFavorite(answerKey(topic.id, 0));
+  bindTopicMarkControls(box, topic.id);
   const p2HistBtn = $('#histOpenBtn', box);
   if (p2HistBtn) p2HistBtn.onclick = () => openHistoryFromPanel({ p2: true, topic, qi: 0, sample: topic.a, rid: past[0].id });
   $('#editBtn', box).onclick = () => {
@@ -4733,7 +4806,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------------- 我的设置 / 我的题库 ---------------- */
-const PROF = { exam_date: '', target_band: 6.5, daily_goal: 5, theme: 'warm', nav_names: {}, voice: { lang: 'en-US', rate: 0.92, name: '' }, scoring_strict: 'standard', auto_play: false };
+const PROF = { exam_date: '', target_band: 6.5, daily_goal: 5, theme: 'warm', nav_names: {}, voice: { lang: 'en-US', rate: 0.92, name: '' }, scoring_strict: 'standard', auto_play: false, topic_marks: { weak: [], new: [], keep: [] } };
 /* 每日任务可选题数：默认 5 题，其它随时可选（首页今日条和设置面板都从这儿取） */
 const GOAL_OPTIONS = [1, 2, 3, 5, 8, 10, 15, 20];
 const BANK = [];
@@ -4756,12 +4829,14 @@ async function loadProfile() {
       const local = localStorage.getItem(profileKey());
       if (local) Object.assign(PROF, JSON.parse(local));
     } catch (e) { /* 忽略损坏的缓存 */ }
+    PROF.topic_marks = normMarks(PROF.topic_marks);
     applyTheme();
     return;
   }
   try {
     const d = await apiGet('/api/profile');
     Object.assign(PROF, d.profile || {});
+    PROF.topic_marks = normMarks(PROF.topic_marks);
     localStorage.setItem(profileKey(), JSON.stringify(PROF));
   } catch (e) { /* 忽略，用默认值 */ }
   applyTheme();
