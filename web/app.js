@@ -7056,6 +7056,39 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+/* ---------------- 搜索与输入框 Esc 增强（v3.35，捕获阶段优先于全局 Esc 关闭弹层） ---------------- */
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.isComposing) return;
+  const t = e.target;
+  if (!t || !t.id) return;
+  if (t.id === 'searchInput') {
+    e.preventDefault();
+    e.stopPropagation();
+    if (t.value || state.search) {
+      t.value = '';
+      state.search = '';
+      render();
+      const ne = document.getElementById('searchInput');
+      if (ne) { try { ne.focus(); ne.setSelectionRange(0, 0); } catch (err) {} }
+      toast('已清空搜索（Esc）');
+    } else {
+      t.blur();
+    }
+    return;
+  }
+  if (t.id === 'phSearch' || t.id === 'phInput') {
+    /* 输入框为空时不拦截：交给全局 Esc 关闭表达本面板 */
+    if (!t.value) return;
+    e.preventDefault();
+    e.stopPropagation();
+    t.value = '';
+    if (t.id === 'phSearch') {
+      t.dispatchEvent(new Event('input', { bubbles: true }));
+      toast('已清空表达本搜索（Esc）');
+    }
+  }
+}, true);
+
 /* ---------------- 快捷键帮助（v3.26）与全局快捷键 ---------------- */
 function openShortcutHelp() {
   stopSpeak(true);
