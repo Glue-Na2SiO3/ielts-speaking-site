@@ -1428,3 +1428,24 @@ button.rp-weak-row:hover{background:#fff;border-color:var(--accent);transform:tr
   .song-ph-tx{flex:1 1 100%;}
   .top-song{padding:4px 9px;font-size:10px;}
 }
+
+/* ---------- v2.2 全真模考 + 每日一听打卡 ---------- */
+.top-mock{background:rgba(255,255,255,.72);}
+@media (max-width:760px){ .top-mock{display:none;} }
+.exam-chip{background:#F3E9D2;border-color:#E7D8B4;color:#6B5426;}
+.focus-bar.exam-bar{background:linear-gradient(135deg,var(--panel-2),#F6ECD6);}
+.focus-bar.exam-bar b{color:#6B5426;}
+.exam-done h3 em{font-style:normal;font-family:var(--serif);font-size:24px;color:var(--accent-ink);}
+.exam-of{font-family:var(--sans);font-size:11px;color:var(--ink-3);margin-left:1px;}
+.exam-parts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 12px;}
+.exam-part{display:flex;flex-direction:column;gap:2px;padding:9px 11px;border:1px solid var(--line-soft);border-radius:11px;background:var(--panel-2);}
+.exam-part.weak{border-color:#E3C3AE;background:#FCF3EC;}
+.exam-part-name{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--ink-2);letter-spacing:.02em;flex-wrap:wrap;}
+.exam-part-name .stat-ic{width:21px;height:21px;font-size:11px;margin-right:0;border-radius:7px;}
+.exam-part-name small{font-size:9px;color:var(--ink-3);margin-left:auto;}
+.exam-part b{font-family:var(--serif);font-size:20px;font-weight:500;color:var(--ink);line-height:1.25;}
+.exam-part.weak b{color:#A9643F;}
+.exam-part > small{font-size:9.5px;color:var(--ink-3);}
+.song-week-chip.done em{color:var(--accent-ink);}
+.song-week-chip.done{border-color:var(--accent-soft);}
+@media (max-width:680px){ .exam-parts{grid-template-columns:1fr;} }

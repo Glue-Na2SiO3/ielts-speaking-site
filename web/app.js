@@ -2344,8 +2344,9 @@ let chunks = [];
 
 function openPractice(ctx) {
   const c = Object.assign({ stage: 'ready' }, ctx);
-  /* 普通练习（不是从学习报告点「专项连练」进来的）自动结束还没练完的专项队列 */
+  /* 普通练习（不是从「专项连练 / 全真模考」队列进来的）自动结束还没练完的队列 */
   if (c.focusIdx == null) { c.focusIdx = -1; c.focusTotal = 0; focusQueue = null; }
+  if (c.examIdx == null) { c.examIdx = -1; c.examTotal = 0; examQueue = null; }
   practiceState = c;
   renderPracticeModal();
   $('#overlay').classList.add('show');
@@ -2355,6 +2356,11 @@ function openPractice(ctx) {
 let focusQueue = null;   // { qids, idx, results, prevAvg }
 
 function focusBadge(p) {
+  if (p && p.examIdx != null && p.examIdx >= 0) {
+    const part = Number(p.examPart) || 1;
+    const pl = PART_META['part' + part] || PART_META.part1;
+    return `<span class="focus-chip exam-chip" title="全真模考：热身快问 → 话题卡独白 → 深度讨论，三关连练一套">🎓 全真模考 ${p.examIdx + 1}/${p.examTotal} · ${pl.icon} ${esc(navName('part' + part))}</span>`;
+  }
   if (!p || p.focusIdx == null || p.focusIdx < 0) return '';
   return `<span class="focus-chip" title="专项连练：把最该重练的题连着练完">🎯 专项连练 ${p.focusIdx + 1}/${p.focusTotal}</span>`;
 }
@@ -2491,6 +2497,161 @@ function buildReportText(p) {
   return lines.join('\n');
 }
 
+/* ---------------- 🎓 全真模考：热身快问 ×3 → 话题卡独白 ×1 → 深度讨论 ×2，三关连练一套并给模考小结 ---------------- */
+let examQueue = null;   // { items: [{qid, part}], idx, results }
+
+function examPickBuiltIn() {
+  const p1Topics = (PART1 || []).filter(t => /^p1-/.test(t.id) && (t.qs || []).length >= 3);
+  const p2Topics = (PART2 || []).filter(t => /^p2-/.test(t.id) && String(t.cue || '').trim());
+  const p3Topics = (PART3 || []).filter(t => /^p3-/.test(t.id) && (t.qs || []).length >= 2);
+  if (!p1Topics.length || !p2Topics.length || !p3Topics.length) return [];
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const t1 = pick(p1Topics), t2 = pick(p2Topics), t3 = pick(p3Topics);
+  const items = [];
+  /* Part 1 的 3 道题来自同一个话题（更像真实考试的开场），Part 3 连着两道 */
+  (t1.qs || []).slice(0, 3).forEach((_, i) => items.push({ qid: `${t1.id}#${i}`, part: 1 }));
+  items.push({ qid: `${t2.id}#0`, part: 2 });
+  [0, 1].forEach(i => items.push({ qid: `${t3.id}#${i}`, part: 3 }));
+  return items;
+}
+
+function startMockExam() {
+  const items = examPickBuiltIn();
+  if (items.length < 6) { toast('题库还没准备好，暂时无法开始模考'); return; }
+  examQueue = { items, idx: 0, results: [] };
+  stopSpeak(true);
+  closeReportSheet();
+  openExamCurrent();
+}
+
+function openExamCurrent() {
+  const f = examQueue;
+  if (!f) return;
+  while (f.idx < f.items.length && !locateQuestion(f.items[f.idx].qid)) f.idx++;
+  if (f.idx >= f.items.length) { examQueue = null; closePractice(); toast('模考的题都已不在题库里了'); return; }
+  const item = f.items[f.idx];
+  const loc = locateQuestion(item.qid);
+  state.view = loc.view;
+  const st = loc.view === 'part1' ? state.p1 : loc.view === 'part2' ? state.p2 : state.p3;
+  st.topic = loc.idx;
+  if (loc.part !== 2) st.qi = loc.qi;
+  state.catFilter = 'all';
+  state.search = '';
+  state.status = 'all';
+  state.editing = false;
+  render();
+  savePos();
+  const topic = loc.topic;
+  const base = { examIdx: f.idx, examTotal: f.items.length, examPart: loc.part };
+  if (loc.part === 2) {
+    openPractice(Object.assign({ topic, q: { zh: topic.cue, en: 'You should say: ' + (topic.bullets || []).join(' / '), a: topic.a }, qi: 0, sample: topic.a, p2: true }, base));
+  } else {
+    const q = (topic.qs || [])[loc.qi] || (topic.qs || [])[0];
+    openPractice(Object.assign({ topic, q, qi: loc.qi, sample: q.a }, base));
+  }
+}
+
+function examRecordResult(p) {
+  if (!p || p.examIdx == null || p.examIdx < 0 || p.examRecorded || !p.report || !examQueue) return;
+  p.examRecorded = true;
+  examQueue.results[p.examIdx] = { qid: answerKey(p.topic.id, p.qi), total: Number(p.report.total), part: Number(p.examPart) || 1 };
+}
+
+function openExamSummary(p) {
+  const f = examQueue;
+  if (!f || !p) return;
+  const items = f.items.map((it, i) => {
+    const res = f.results[i] || {};
+    return { qid: it.qid, part: it.part, total: res.total != null ? Number(res.total) : null };
+  });
+  const graded = items.filter(x => x.total != null);
+  const avg = graded.length ? graded.reduce((a, x) => a + x.total, 0) / graded.length : null;
+  const partAvg = {};
+  [1, 2, 3].forEach(pt => {
+    const arr = items.filter(x => x.part === pt && x.total != null).map(x => x.total);
+    partAvg[pt] = arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+  });
+  const ranked = [1, 2, 3].filter(pt => partAvg[pt] != null).sort((a, b) => partAvg[a] - partAvg[b]);
+  p.examSummary = {
+    items, avg, partAvg, total: items.length, done: graded.length,
+    weakestPart: ranked.length ? ranked[0] : null,
+    bestPart: ranked.length ? ranked[ranked.length - 1] : null,
+  };
+  p.stage = 'examDone';
+  renderPracticeModal();
+}
+
+function renderExamDoneModal(p, m) {
+  const s = p.examSummary || { items: [], avg: null, partAvg: {}, total: 0, done: 0, weakestPart: null, bestPart: null };
+  const avg = s.avg != null ? s.avg.toFixed(1) : '—';
+  const tgt = Number(PROF.target_band) || 0;
+  const reached = s.avg != null && tgt > 0 && s.avg >= tgt;
+  const weakNote = s.weakestPart != null
+    ? `这次相对最弱的是「${esc(navName('part' + s.weakestPart))}」（${Number(s.partAvg[s.weakestPart]).toFixed(1)} 分）。${s.weakestPart === 1 ? '下次多练日常快问，每题坚持「直接回答 + 一个细节」。' : s.weakestPart === 2 ? 'Part 2 记得用草稿纸写 4 个关键词，按题卡要点讲满 1 分半。' : 'Part 3 试着「亮观点 → 原因 → 例子 / 让步 → 收束」四步走。'}`
+    : '这次没有完整评分记录，可以再考一套试试。';
+  let p1n = 0, p3n = 0;
+  const rows = s.items.map((x, i) => {
+    let label;
+    if (x.part === 2) label = '话题卡独白';
+    else if (x.part === 1) { p1n++; label = `第 ${p1n} 题`; }
+    else { p3n++; label = `第 ${p3n} 题`; }
+    const b = questionBrief(x.qid);
+    if (!b) return `<div class="tl-row dead"><span class="tl-idx">${i + 1}</span><div class="tl-main"><b>题目已不在题库里</b><small>${esc(x.qid)}</small></div></div>`;
+    const part = x.part === 2 ? 2 : x.part === 3 ? 3 : 1;
+    const tag = part === 2 ? `🎴 ${label}` : `${PART_META['part' + part].icon} ${label}`;
+    return `<button class="tl-row" type="button" data-qid="${esc(x.qid)}" title="点一下回到这道题，可以回看复盘再练一遍">
+      <span class="tl-idx">${i + 1}</span>
+      <div class="tl-main">
+        <span class="tl-tags"><em class="tl-part" data-part="part${b.part}">${esc(tag)}</em><span>${esc(b.topic)}</span></span>
+        <b>${esc(b.ask)}</b>
+      </div>
+      <span class="tl-meta"><b class="tl-score">${x.total != null ? x.total.toFixed(1) : '—'}</b><small>${x.total != null ? '本次' : '未评分'}</small></span>
+    </button>`;
+  }).join('');
+  m.innerHTML = `
+    <div class="modal-head">
+      <span class="modal-title">🎓 全真模考完成</span>
+      <button class="modal-close" id="mClose">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="focus-done exam-done">
+        <div class="focus-done-ic">${reached ? '🏆' : '🎓'}</div>
+        <h3>三关连练完成！模考平均 <em>${avg}</em> 分</h3>
+        <div class="focus-done-stats">
+          <div><small>整套平均</small><b>${avg}<span class="exam-of">/9</span></b><em>${tgt ? (reached ? '已达目标 ' + tgt.toFixed(1) : '目标 ' + tgt.toFixed(1)) : '未设目标分'}</em></div>
+          <div><small>完成题目</small><b>${s.done}<span class="exam-of">/${s.total}</span></b><em>${s.done === s.total ? '六题全评 ✓' : '有 ' + (s.total - s.done) + ' 题未评分'}</em></div>
+          <div><small>最高部分</small><b class="up">${s.bestPart != null ? Number(s.partAvg[s.bestPart]).toFixed(1) : '—'}</b><em>${s.bestPart != null ? esc(navName('part' + s.bestPart)) : '—'}</em></div>
+        </div>
+        <p class="focus-done-note">${weakNote}</p>
+      </div>
+      <div class="exam-parts">
+        ${[1, 2, 3].map(pt => {
+          const mm = PART_META['part' + pt];
+          const v = s.partAvg[pt];
+          return `<div class="exam-part${s.weakestPart === pt ? ' weak' : ''}">
+            <span class="exam-part-name"><i class="stat-ic">${mm.icon}</i>${esc(navName('part' + pt))}<small>${pt === 1 ? '3 题' : pt === 2 ? '1 张卡' : '2 题'}</small></span>
+            <b>${v != null ? Number(v).toFixed(1) : '—'}</b>
+            <small>${s.weakestPart === pt ? '本次最弱项' : (v != null ? '平均分' : '未评分')}</small>
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="focus-done-list">${rows}</div>
+      <div class="rec-row">
+        <button class="btn primary" id="examReportBtn" type="button">📊 查看学习报告</button>
+        <button class="btn ghost" id="examAgainBtn" type="button">🎓 再考一套</button>
+        <button class="btn ghost" id="examCloseBtn" type="button">完成，回到题目</button>
+      </div>
+      <div class="hint" style="margin-top:8px">说明：模考按「热身快问 3 题 → 话题卡 1 张 → 深度讨论 2 题」的考试顺序连练，每题沿用平时节奏（Part 1/3 准备 15 秒 · 作答 45 秒，Part 2 准备 60 秒 · 作答 120 秒），方便你熟悉流程和体感。</div>
+    </div>`;
+  $('#mClose').onclick = closePractice;
+  $('#examCloseBtn').onclick = closePractice;
+  $('#examReportBtn').onclick = () => { closePractice(); openProgressSheet(); };
+  $('#examAgainBtn').onclick = () => { closePractice(); startMockExam(); };
+  m.querySelectorAll('.tl-row[data-qid]').forEach(btn => {
+    btn.onclick = () => { if (jumpToQuestion(btn.dataset.qid)) { closePractice(); toast('已定位到这道题，可以回看复盘再练一遍'); } };
+  });
+}
+
 /* 释放历史复盘音频的临时 blob URL */
 function releaseHistAudio(p) {
   if (p && p.histAudioUrl) { try { URL.revokeObjectURL(p.histAudioUrl); } catch (e) {} }
@@ -2517,6 +2678,7 @@ function resetAttempt(p) {
   p.phase = '';
   p.left = 0;
   p.focusRecorded = false;
+  p.examRecorded = false;
 }
 
 function closePractice() {
@@ -2533,6 +2695,7 @@ function closePractice() {
   $('#overlay').classList.remove('show');
   practiceState = null;
   focusQueue = null;   // 关掉练习浮层就结束本轮专项连练（复盘里点「下一题」时会先快照再重开）
+  examQueue = null;    // 全真模考同理：复盘里点「下一关」时先快照再重开
 }
 
 /* ---------------- Part 2 草稿纸：准备 1 分钟时写关键词提纲（不评分，只存在本机，下次练同一张卡还在） ---------------- */
@@ -2562,6 +2725,10 @@ function renderPracticeModal() {
 
   if (p.stage === 'focusDone') {
     renderFocusDoneModal(p, m);
+    return;
+  }
+  if (p.stage === 'examDone') {
+    renderExamDoneModal(p, m);
     return;
   }
 
@@ -2716,8 +2883,12 @@ function renderPracticeModal() {
     const histKey = answerKey(p.topic.id, p.qi);
     const hist = HIST[histKey] || [];
     focusRecordResult(p);
+    examRecordResult(p);
     const isFocus = p.focusIdx != null && p.focusIdx >= 0;
     const isFocusLast = isFocus && p.focusIdx >= (p.focusTotal || 1) - 1;
+    const isExam = p.examIdx != null && p.examIdx >= 0;
+    const isExamLast = isExam && p.examIdx >= (p.examTotal || 1) - 1;
+    const examPartNow = Number(p.examPart) || 1;
     m.innerHTML = `
       <div class="modal-head">
         <span class="modal-title">AI 复盘 · ${esc(practiceKindName(p))}${focusBadge(p)}
@@ -2728,6 +2899,7 @@ function renderPracticeModal() {
         <button class="modal-close" id="mClose">×</button>
       </div>
       <div class="modal-body">
+        ${isExam ? `<div class="focus-bar exam-bar"><b>🎓 全真模考 · 第 ${p.examIdx + 1} / ${p.examTotal} 题 · ${PART_META['part' + examPartNow].icon} ${esc(navName('part' + examPartNow))}</b><span>${isExamLast ? '最后一题了，答完看模考小结' : (p.examIdx === 2 ? 'Part 1 结束，下一关是话题卡独白（准备 1 分钟）' : (p.examIdx === 3 ? '话题卡结束，下一关是深度讨论 ×2' : '按考试顺序继续，别停太久'))}</span></div>` : ''}
         ${isFocus ? `<div class="focus-bar"><b>🎯 专项连练 · 第 ${p.focusIdx + 1} / ${p.focusTotal} 题</b><span>${isFocusLast ? '最后一题了，稳住！' : '练完这题接着下一道待提高题'}</span></div>` : ''}
         <div class="report-score">
           <div class="score-big">${r.total.toFixed(1)}<small> / 9</small></div>
@@ -2777,9 +2949,11 @@ function renderPracticeModal() {
           }).join('')}</div>
         </div>` : ''}
         <div class="rec-row">
+          ${isExam && !isExamLast ? `<button class="btn primary" id="examNextBtn" type="button">下一关（${p.examIdx + 2}/${p.examTotal}）→</button>` : ''}
+          ${isExam && isExamLast ? `<button class="btn primary" id="examDoneBtn" type="button">🎓 完成模考，看小结</button>` : ''}
           ${isFocus && !isFocusLast ? `<button class="btn primary" id="focusNextBtn" type="button">下一题（${p.focusIdx + 2}/${p.focusTotal}）→</button>` : ''}
           ${isFocus && isFocusLast ? `<button class="btn primary" id="focusDoneBtn" type="button">🎉 完成专项连练</button>` : ''}
-          <button class="btn ${isFocus ? 'ghost' : 'primary'}" id="againBtn" type="button">再练一次</button>
+          <button class="btn ${(isFocus || isExam) ? 'ghost' : 'primary'}" id="againBtn" type="button">再练一次</button>
           <button class="btn ghost" id="saveAnsBtn">存为我的答案</button>
           <button class="btn ghost" id="copyBtn">复制复盘</button>
           <button class="btn ghost" id="downloadBtn">导出复盘 .txt</button>
@@ -2805,6 +2979,15 @@ function renderPracticeModal() {
     };
     const focusDoneBtn = $('#focusDoneBtn');
     if (focusDoneBtn) focusDoneBtn.onclick = () => openFocusSummary(p);
+    const examNextBtn = $('#examNextBtn');
+    if (examNextBtn) examNextBtn.onclick = () => {
+      const nextIdx = (p.examIdx || 0) + 1;
+      const snap = examQueue ? { items: examQueue.items.slice(), results: examQueue.results.slice() } : null;
+      closePractice();
+      if (snap) { examQueue = Object.assign(snap, { idx: nextIdx }); openExamCurrent(); }
+    };
+    const examDoneBtn = $('#examDoneBtn');
+    if (examDoneBtn) examDoneBtn.onclick = () => openExamSummary(p);
     $('#downloadBtn').onclick = () => {
       const text = buildReportText(p);
       const name = `复盘-${(p.topic && p.topic.name) || '口语'}-${localDateKey()}.txt`;
@@ -3947,6 +4130,7 @@ function openMenu() {
       <button class="menu-item" data-act="phrases" type="button">我的表达本<span>收藏的好句 · 点击可朗读</span></button>
       <button class="menu-item" data-act="song" type="button">🎧 每日一听英文歌<span>每天一首 + 3 个表达</span></button>
       <button class="menu-item" data-act="speed" type="button">⚡ 60 秒快问快答<span>热身小游戏 · 和自己比数量</span></button>
+      <button class="menu-item" data-act="exam" type="button">🎓 全真模考<span>热身快问 → 话题卡 → 深度讨论</span></button>
       <button class="menu-item" data-act="bank" type="button">我的题库<span>导入 / 导出 / 删除</span></button>
       <button class="menu-item" data-act="set" type="button">我的设置<span>导航名字 · 主题 · 考试日期</span></button>
       <button class="menu-item" data-act="ai" type="button">模型与密钥<span>${API.llm ? '已接入' : '还没填 Key'}</span></button>
@@ -3964,6 +4148,7 @@ function openMenu() {
       if (act === 'phrases') openPhrasesSheet();
       if (act === 'song') openDailySong();
       if (act === 'speed') openSpeedGame();
+      if (act === 'exam') startMockExam();
       if (act === 'bank') openBank();
       if (act === 'set') openSettings();
       if (act === 'ai') openAI();
@@ -4135,6 +4320,18 @@ function songIndexForDate(d) {
 }
 let songShowing = null;   // 当前卡片显示的歌曲下标；null = 今天推荐的那首
 
+/* 每日一听打卡：按日期记「今天听过这首歌」，只存在本机（按用户隔离），给本周歌单打勾 */
+function songDoneKey() { return scopedKey('manshuo.songs.done.v1'); }
+function songDoneMap() {
+  try { const o = JSON.parse(localStorage.getItem(songDoneKey()) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; }
+}
+function songDoneToggle(dateKey) {
+  const m = songDoneMap();
+  if (m[dateKey]) delete m[dateKey]; else m[dateKey] = 1;
+  try { localStorage.setItem(songDoneKey(), JSON.stringify(m)); } catch (e) {}
+  return !!m[dateKey];
+}
+
 function openDailySong(idx) {
   stopSpeak(true);
   if (typeof SONG_DAILY === 'undefined' || !SONG_DAILY.length) { toast('歌单还没准备好'); return; }
@@ -4152,11 +4349,15 @@ function renderDailySong() {
   const isToday = idx === todayIdx;
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
   const weekLabels = ['一', '二', '三', '四', '五', '六', '日'];
+  const doneMap = songDoneMap();
+  const todayKey = localDateKey(now);
+  const todayDone = !!doneMap[todayKey];
   const week = weekLabels.map((lb, i) => {
     const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
     const si = songIndexForDate(d);
-    return { lb, si, song: SONG_DAILY[si], today: d.toDateString() === now.toDateString() };
+    return { lb, si, song: SONG_DAILY[si], today: d.toDateString() === now.toDateString(), done: !!doneMap[localDateKey(d)] };
   });
+  const weekDoneN = week.filter(w => w.done).length;
   const html = `
     <div class="song-hero">
       <div class="song-disc" aria-hidden="true"><span>♪</span></div>
@@ -4181,15 +4382,16 @@ function renderDailySong() {
       }).join('')}
     </div>
     <div class="song-actions">
+      <button class="btn ghost mini${todayDone ? ' saved' : ''}" id="songDoneBtn" type="button" title="今天听过这首歌就点一下，给本周歌单打个卡">${todayDone ? '✓ 今天听过了' : '○ 今天听过了'}</button>
       <button class="btn ghost mini" id="songNextBtn" type="button" title="换一首别的歌">🔁 换一首</button>
       ${!isToday ? '<button class="btn ghost mini" id="songTodayBtn" type="button" title="回到今天推荐的那首">↩ 回到今日推荐</button>' : ''}
       <a class="btn ghost mini" href="https://www.youtube.com/results?search_query=${encodeURIComponent(s.search)}" target="_blank" rel="noopener noreferrer" title="在新标签页搜索正版歌曲">🔍 去 YouTube 搜这首歌</a>
     </div>
     <div class="song-note">歌曲音频受版权保护，这里只提供学习卡片、不内嵌音频；「朗读」用的是你设置好的浏览器语音合成，不花 token。歌曲信息仅供学习推荐，请到正版平台收听。</div>
     <div class="song-week">
-      <b>📅 本周歌单</b>
+      <b>📅 本周歌单${weekDoneN ? ` · 已听打卡 ${weekDoneN} / 7` : ' · 听完点「今天听过了」打个卡'}</b>
       <div class="song-week-list">
-        ${week.map(w => `<button class="song-week-chip${w.today ? ' today' : ''}${w.si === idx ? ' on' : ''}" type="button" data-idx="${w.si}" title="周${w.lb}：${esc(w.song.a)} · ${esc(w.song.t)}"><em>周${w.lb}</em><span>${esc(w.song.t)}</span></button>`).join('')}
+        ${week.map(w => `<button class="song-week-chip${w.today ? ' today' : ''}${w.si === idx ? ' on' : ''}${w.done ? ' done' : ''}" type="button" data-idx="${w.si}" title="周${w.lb}：${esc(w.song.a)} · ${esc(w.song.t)}${w.done ? ' · 已听 ✓' : ''}"><em>周${w.lb}${w.done ? ' ✓' : ''}</em><span>${esc(w.song.t)}</span></button>`).join('')}
       </div>
     </div>`;
   const box = sheetShell('🎧 每日一听 · 英文歌', `${isToday ? '今日推荐' : '换一首'} · ${idx + 1}/${n}`, html);
@@ -4203,6 +4405,12 @@ function renderDailySong() {
       if (ok) { btn.textContent = '★ 已收藏'; btn.classList.add('saved'); }
     };
   });
+  const doneBtn = box.querySelector('#songDoneBtn');
+  if (doneBtn) doneBtn.onclick = () => {
+    const on = songDoneToggle(todayKey);
+    renderDailySong();
+    toast(on ? '已打卡：今天听过英文歌啦 🎧' : '已取消今天的听歌打卡');
+  };
   const nextBtn = box.querySelector('#songNextBtn');
   if (nextBtn) nextBtn.onclick = () => { stopSpeak(true); songShowing = (idx + 1) % n; renderDailySong(); };
   const todayBtn = box.querySelector('#songTodayBtn');
@@ -4667,6 +4875,7 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('#bankOpen')) openBank();
   if (e.target.closest('#phrasesOpen')) openPhrasesSheet();
   if (e.target.closest('#dailySongBtn')) openDailySong();
+  if (e.target.closest('#mockBtn')) startMockExam();
   if (e.target.closest('#topMenu')) openMenu();
   if (e.target.id === 'setOverlay') closeSettings();
   if (e.target.id === 'bankOverlay') closeBank();
