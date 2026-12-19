@@ -230,6 +230,7 @@ async function boot() {
       if (!r || !r.question_id) return;
       (HIST[r.question_id] = HIST[r.question_id] || []).push(r);
     });
+    hydrateOfflineHist();
     const flat = {};
     Object.keys(s.answers || {}).forEach(k => { flat[k] = sanitizeAnswerHTML(s.answers[k].content || ''); });
     /* 只合并真正待同步的本地修改；服务端没有、也不在待同步队列里的旧缓存直接丢弃 */
@@ -3900,6 +3901,7 @@ function renderPracticeModal() {
           });
         } else {
           p.report = analyze(text, p.sample, p.speech);
+          p.report.engine = 'rule';
         }
       } catch (e) {
         p.report = analyze(text, p.sample, p.speech);
@@ -3907,6 +3909,9 @@ function renderPracticeModal() {
         p.report.fallback_reason = '后端未响应，已在本机按规则评分';
         toast('后端未响应，已切回本地规则评分');
       }
+      /* v3.29：离线 / 回退报告给一个本机 id 与时间戳，随后把完整报告存入 localStorage 供历史回看 */
+      if (p.report && !p.report.id) p.report.id = newLocalReportId();
+      if (p.report && !p.report.created_at) p.report.created_at = new Date().toISOString();
       /* 评分期间用户可能已经关掉浮层，不再继续更新界面 */
       if (practiceState !== p) return;
       clearDraft(p);   // 已生成复盘：清掉本机草稿
@@ -3919,6 +3924,7 @@ function renderPracticeModal() {
         created_at: new Date().toISOString()
       });
       p.stage = 'report';
+      if (String(p.report.id || '').startsWith('local-')) { try { saveOfflineReport(p); } catch (e) {} }
       renderPracticeModal();
       refreshStats();
     };
@@ -4131,7 +4137,7 @@ function renderPracticeModal() {
       toast('复盘已导出为 txt');
     };
     m.querySelectorAll('.hist-chip[data-rid]').forEach(btn => {
-      btn.onclick = () => openHistoryReport(p, Number(btn.dataset.rid));
+      btn.onclick = () => openHistoryReport(p, btn.dataset.rid);
     });
     $('#againBtn').onclick = () => { resetAttempt(p); p.stage = 'ready'; renderPracticeModal(); };
     $('#saveAnsBtn').onclick = () => {
@@ -4150,6 +4156,7 @@ function renderPracticeModal() {
   if (p.stage === 'history') {
     const d = p.history || {};
     const hr = d.report || {};
+    const isLocalHist = String(d.id || hr.id || '').startsWith('local-');
     const hasDetail = Array.isArray(hr.dims) && hr.dims.length;
     const totalNum = Number(hr.total != null ? hr.total : d.total);
     const when = d.created_at ? new Date(d.created_at).toLocaleString('zh-CN', { hour12: false }) : '';
@@ -4157,6 +4164,7 @@ function renderPracticeModal() {
       <div class="modal-head">
         <span class="modal-title">历史复盘 · ${esc(practiceKindName(p))}
           <span style="font-size:10px;color:var(--ink-3);letter-spacing:.04em;margin-left:8px">${esc(when)}</span>
+          ${isLocalHist ? '<span class="mode-badge" style="margin-left:6px" title="这条复盘在离线 / 后端未响应时生成，只保存在这台电脑的浏览器里">离线本机记录</span>' : ''}
         </span>
         <button class="modal-close" id="mClose" type="button" aria-label="关闭">×</button>
       </div>
@@ -4309,12 +4317,65 @@ async function loadHistoryAudio(p, recordingId) {
   }
 }
 
-/* 从题目面板点「上次 x.x 分 · 回看」：直接打开最近一次复盘的完整详情 */
-async function openHistoryFromPanel(ctx) {
-  if (!API.on) { toast('离线模式看不了历史复盘'); return; }
-  if (!ctx.rid) { toast('这条记录没有可回看的详情'); return; }
+/* ---------------- 离线复盘记录（v3.29）：离线 / 后端回退生成的完整报告也存本机，支持历史回看、追问同步与导出 ---------------- */
+function offlineReportsKey() { return scopedKey('manshuo.offlineReports.v1'); }
+function loadOfflineReports() {
   try {
-    const d = await apiGet('/api/reports/' + ctx.rid);
+    const raw = localStorage.getItem(offlineReportsKey());
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter(x => x && typeof x.id === 'string' && x.report && typeof x.report === 'object') : [];
+  } catch (e) { return []; }
+}
+function saveOfflineReports(list) {
+  try { localStorage.setItem(offlineReportsKey(), JSON.stringify((Array.isArray(list) ? list : []).slice(0, 30))); } catch (e) {}
+}
+function getOfflineReport(id) {
+  const sid = String(id || '');
+  return loadOfflineReports().find(x => String(x.id) === sid) || null;
+}
+function newLocalReportId() {
+  return 'local-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+}
+/* 把本次离线报告（含逐句诊断 / 高分替换 / 逻辑 / 发音 / 追问）存进本机；同一 id 覆盖更新 */
+function saveOfflineReport(p) {
+  if (!p || !p.report || !p.topic) return;
+  const id = String(p.report.id || '');
+  if (!id.startsWith('local-')) return;
+  const r = p.report;
+  const list = loadOfflineReports().filter(x => String(x.id) !== id);
+  list.unshift({
+    id,
+    question_id: answerKey(p.topic.id, p.qi),
+    transcript: p.finalText || '',
+    total: r.total,
+    created_at: r.created_at || new Date().toISOString(),
+    p2: !!p.p2,
+    report: r
+  });
+  saveOfflineReports(list);
+}
+/* 启动 / 加载服务端数据后，把本机离线复盘合并进 HIST（按时间倒序），离线也能看到「上次 x.x 分 · 回看」 */
+function hydrateOfflineHist() {
+  const list = loadOfflineReports();
+  list.forEach(item => {
+    if (!item || !item.question_id) return;
+    const arr = HIST[item.question_id] = HIST[item.question_id] || [];
+    if (arr.some(x => String(x.id) === String(item.id))) return;
+    arr.push({ id: item.id, question_id: item.question_id, total: item.total, created_at: item.created_at, local: true });
+  });
+  const histTime = x => { const t = Date.parse(String((x && x.created_at) || '').replace(' ', 'T')); return Number.isFinite(t) ? t : 0; };
+  Object.keys(HIST).forEach(k => HIST[k].sort((a, b) => histTime(b) - histTime(a)));
+}
+
+/* 从题目面板点「上次 x.x 分 · 回看」：直接打开最近一次复盘的完整详情（离线本机记录也能看） */
+async function openHistoryFromPanel(ctx) {
+  if (!ctx.rid) { toast('这条记录没有可回看的详情'); return; }
+  const rid = String(ctx.rid);
+  const isLocal = rid.startsWith('local-');
+  if (!API.on && !isLocal) { toast('离线模式只能看本机生成的复盘记录'); return; }
+  try {
+    const d = isLocal ? getOfflineReport(rid) : await apiGet('/api/reports/' + encodeURIComponent(rid));
+    if (!d) { toast(isLocal ? '这条离线复盘记录已不在本机缓存里' : '这条历史复盘不存在'); return; }
     const topic = ctx.topic;
     if (ctx.p2) {
       practiceState = {
@@ -4336,11 +4397,14 @@ async function openHistoryFromPanel(ctx) {
 }
 
 async function openHistoryReport(p, rid) {
-  if (!API.on) { toast('离线模式看不了历史复盘'); return; }
-  const btn = $('#modal').querySelector(`.hist-chip[data-rid="${rid}"]`);
+  const id = String(rid || '');
+  const isLocal = id.startsWith('local-');
+  if (!API.on && !isLocal) { toast('离线模式只能看本机生成的复盘记录'); return; }
+  const btn = $('#modal').querySelector(`.hist-chip[data-rid="${id}"]`);
   if (btn) { btn.disabled = true; btn.textContent = '加载中…'; }
   try {
-    const d = await apiGet('/api/reports/' + rid);
+    const d = isLocal ? getOfflineReport(id) : await apiGet('/api/reports/' + encodeURIComponent(id));
+    if (!d) { toast(isLocal ? '这条离线复盘记录已不在本机缓存里' : '这条历史复盘不存在'); if (practiceState === p && p.stage === 'report') renderPracticeModal(); return; }
     if (practiceState !== p) return;
     p.history = d;
     p.stage = 'history';
@@ -4725,7 +4789,7 @@ function localFollowup(p, asked) {
   words.forEach(w => { const b = w.length > 6 && w.endsWith('ing') ? w.slice(0, -3) : (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w); if (b.length >= 4 && !FU_STOP.has(b)) freq[b] = (freq[b] || 0) + 1; });
   const kws = Object.keys(freq).sort((a, b) => (freq[b] * 2 + Math.min(b.length, 10)) - (freq[a] * 2 + Math.min(a.length, 10)));
   const kwsUse = kws.slice(0, 3).length ? kws.slice(0, 3) : ['that'];
-  const part = p && p.p2 ? 2 : (state.view === 'part3' ? 3 : 1);
+  const part = p && p.p2 ? 2 : (p && p.part === 3 ? 3 : (p && p.part === 1 ? 1 : (state.view === 'part3' ? 3 : 1)));
   const tpl = part === 2 ? [
     ['You talked about {kw}. Why was that experience so memorable for you?', '你讲到了 {kw}。为什么那段经历让你印象这么深？', '抓一个细节：当时的画面 / 一句话 / 一种感受。'],
     ['What would you do differently if you could experience {kw} again?', '如果能重新经历一次 {kw}，你会有什么不同的做法？', '用 If I could…, I would… 的虚拟语气。'],
@@ -4749,7 +4813,23 @@ function localFollowup(p, asked) {
       if (!askedSet.has(norm(q))) return { question_en: q, question_zh: zh.replace(/\{kw\}/g, kw), tip, engine: 'rule', part, keyword: kw, source: 'local' };
     }
   }
-  return { question_en: 'Can you give me a specific example about that?', question_zh: '能结合你自己的经历，再具体说说吗？', tip: '给一个真实的小例子，比泛泛而谈更加分。', engine: 'rule', part, keyword: kwsUse[0], source: 'local' };
+  /* 关键词模板都问过后，用通用追问池继续换角度；每次都避开已经问过的，保证连点不重复（v3.29） */
+  const genericPool = [
+    ['Can you give me a specific example about that?', '能结合你自己的经历，再具体说说吗？', '给一个真实的小例子，比泛泛而谈更加分。'],
+    ["What would you add if you had one more minute to answer?", '如果再多给你一分钟，你会补充什么？', '补一个细节或一句让步，让回答更完整。'],
+    ['How has your answer changed compared with a few years ago?', '和几年前相比，你的看法或做法有什么变化？', '用 used to… / these days… 做对比。'],
+    ["Is there another side to this that you haven't mentioned?", '还有没有你没提到的另一面？', '用 That said… / On the other hand… 做让步。'],
+    ['What made you choose to talk about that point?', '你为什么选择讲这一点？', '给一个具体原因，再用一句话收束。'],
+    ['If you had to explain it to a child, how would you put it?', '如果讲给一个小朋友听，你会怎么说？', '用简单词和具体画面把意思说清楚。'],
+  ];
+  for (const [en, zh, tip] of genericPool) {
+    if (!askedSet.has(norm(en))) return { question_en: en, question_zh: zh, tip, engine: 'rule', part, keyword: kwsUse[0], source: 'local' };
+  }
+  const g = genericPool[(asked || []).length % genericPool.length];
+  let en2 = "Let's go deeper: " + g[0];
+  let round = 1;
+  while (askedSet.has(norm(en2))) { round++; en2 = `Let's go deeper (${round}): ` + g[0]; }
+  return { question_en: en2, question_zh: g[1], tip: g[2], engine: 'rule', part, keyword: kwsUse[0], source: 'local' };
 }
 function renderFollowupBox(p, animate) {
   const box = document.getElementById('followupBox');
@@ -4804,8 +4884,11 @@ async function askFollowup(p) {
   renderFollowupBox(p, true);
   const b2 = document.getElementById('followupBtn');
   if (b2) { b2.disabled = false; b2.textContent = '🎤 换一个追问'; }
-  /* v3.14：把考官追问补存进本次复盘，之后在历史复盘详情里也能回看 */
-  if (API.on && p.report && p.report.id) {
+  /* v3.14：把考官追问补存进本次复盘，之后在历史复盘详情里也能回看；v3.29 离线本机报告同步更新缓存 */
+  if (p.report && String(p.report.id || '').startsWith('local-')) {
+    p.report.followups = p.followups.slice();
+    try { saveOfflineReport(p); } catch (e) {}
+  } else if (API.on && p.report && p.report.id) {
     apiSend('PUT', '/api/reports/' + p.report.id + '/followups', { followups: p.followups }).catch(() => {});
   }
 }
@@ -5561,6 +5644,7 @@ function renderSettings() {
         if (!rr || !rr.question_id) return;
         (HIST[rr.question_id] = HIST[rr.question_id] || []).push(rr);
       });
+      hydrateOfflineHist();
       await loadProfile();
       if (Array.isArray(data.mocks) && data.mocks.length) { try { localMocksSet(data.mocks); } catch (e) {} }
       try { refreshStats(); } catch (e) {}
@@ -5615,6 +5699,7 @@ function renderSettings() {
       paintPhrasesDot();
       Object.keys(HIST).forEach(k => delete HIST[k]);
       try { localMocksSet([]); } catch (e) {}
+      try { localStorage.removeItem(offlineReportsKey()); } catch (e) {}
       try { refreshStats(); } catch (e) {}
       render();
       renderSettings();
@@ -7281,6 +7366,7 @@ document.addEventListener('keydown', (e) => {
   paintQuote();
   loadPhrasesLocal();
   paintPhrasesDot();
+  hydrateOfflineHist();
   render();
   await boot();
   render();
