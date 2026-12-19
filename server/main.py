@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="1.8.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="1.9.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -246,6 +246,13 @@ def state(uid: int = Depends(current_user)):
 @app.get("/api/stats", dependencies=[Depends(auth)])
 def stats(uid: int = Depends(current_user)):
     return db.stats(uid)
+
+
+@app.get("/api/progress", dependencies=[Depends(auth)])
+def progress(uid: int = Depends(current_user)):
+    """学习报告：四维平均、最近成绩走势、三部分平均、最该重练的题（只统计当前用户）。"""
+    prof = db.get_profile(uid)
+    return db.progress(uid, prof.get("target_band"))
 
 
 # ---------------- 题库 ----------------

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -748,7 +749,7 @@ def stats(uid: int) -> dict:
         today = datetime.now().astimezone().date()
         today_s = today.isoformat()
         rows = con.execute(
-            "SELECT question_id, total, created_at FROM reports WHERE user_id=?", (uid,)
+            "SELECT id, question_id, total, created_at FROM reports WHERE user_id=? ORDER BY id", (uid,)
         ).fetchall()
         today_rows = [r for r in rows if (r["created_at"] or "")[:10] == today_s]
         dates = {(r["created_at"] or "")[:10] for r in rows if r["created_at"]}
@@ -761,6 +762,30 @@ def stats(uid: int) -> dict:
         out["reports"] = len(rows)
         out["today"] = len({r["question_id"] for r in today_rows if r["question_id"]})
         out["reviews_today"] = len(today_rows)
+        # 今日已练清单（首页点「今天已练」看明细）：同一道题今天多次复盘只列 1 条，
+        # total 取今天最后一次得分，reviews 记今天复盘次数
+        today_items: dict[str, dict] = {}
+        for r in rows:
+            qid = r["question_id"]
+            if not qid or (r["created_at"] or "")[:10] != today_s:
+                continue
+            it = today_items.get(qid)
+            if it is None:
+                it = {"question_id": qid, "total": r["total"], "reviews": 0,
+                      "first_at": r["created_at"], "created_at": r["created_at"], "_rid": r["id"]}
+                today_items[qid] = it
+            it["reviews"] += 1
+            it["total"] = r["total"]
+            it["created_at"] = r["created_at"]
+            it["_rid"] = r["id"]
+        ordered = sorted(
+            today_items.values(),
+            key=lambda x: (x["created_at"] or "", x["_rid"]),
+            reverse=True,
+        )
+        for it in ordered:
+            it.pop("_rid", None)
+        out["today_items"] = ordered
         out["streak"] = streak
         out["avg_total"] = round(sum(totals) / len(totals), 1) if totals else None
         out["last_report_at"] = max((r["created_at"] for r in rows if r["created_at"]), default=None)
@@ -791,6 +816,125 @@ def stats(uid: int) -> dict:
         return out
     finally:
         con.close()
+
+
+_PART_RE = re.compile(r"^(?:p|u\d+c)([123])-")
+
+
+def question_part(qid: str | None) -> int:
+    """从题目 id 判断属于 Part 1/2/3：内置题 p1-xx#0，自建题 u{uid}c{part}-xx#0。"""
+    m = _PART_RE.match(qid or "")
+    return int(m.group(1)) if m else 0
+
+
+_DIM_ORDER = ("fluency", "lexical", "grammar", "structure")
+
+
+def _dim_rank(name: str) -> int:
+    low = (name or "").lower()
+    for i, key in enumerate(_DIM_ORDER):
+        if key in low:
+            return i
+    return 9
+
+
+def progress(uid: int, target_band: float | None = None) -> dict:
+    """学习报告：四维平均、最近成绩走势、三部分平均、最该重练的题（都基于当前用户自己的复盘）。"""
+    con = connect()
+    try:
+        rows = con.execute(
+            "SELECT id, question_id, total, payload, created_at FROM reports WHERE user_id=? ORDER BY id",
+            (uid,),
+        ).fetchall()
+    finally:
+        con.close()
+    totals: list[float] = []
+    trend: list[dict] = []
+    by_part: dict[int, list[float]] = {1: [], 2: [], 3: []}
+    dim_sum: dict[str, float] = {}
+    dim_cnt: dict[str, int] = {}
+    latest: dict[str, dict] = {}
+    for r in rows:
+        qid = r["question_id"] or ""
+        tv: float | None = None
+        if r["total"] is not None:
+            try:
+                tv = float(r["total"])
+            except (TypeError, ValueError):
+                tv = None
+        try:
+            payload = json.loads(r["payload"] or "{}")
+        except Exception:  # noqa: BLE001
+            payload = {}
+        if not isinstance(payload, dict):
+            payload = {}
+        dims: dict[str, float] = {}
+        ds = payload.get("dims")
+        if isinstance(ds, list):
+            for d in ds:
+                if not isinstance(d, dict):
+                    continue
+                name = str(d.get("name") or "").strip()
+                try:
+                    sv = float(d.get("score"))
+                except (TypeError, ValueError):
+                    continue
+                if not name:
+                    continue
+                dims[name] = sv
+                dim_sum[name] = dim_sum.get(name, 0.0) + sv
+                dim_cnt[name] = dim_cnt.get(name, 0) + 1
+        part = question_part(qid)
+        if tv is not None:
+            totals.append(tv)
+            trend.append({"total": round(tv, 1), "created_at": r["created_at"], "question_id": qid, "part": part})
+            if part in by_part:
+                by_part[part].append(tv)
+        if qid and tv is not None:
+            latest[qid] = {"question_id": qid, "total": tv, "created_at": r["created_at"], "part": part, "dims": dims}
+
+    dims_out = [
+        {"name": n, "score": round(dim_sum[n] / dim_cnt[n], 1), "count": dim_cnt[n]}
+        for n in sorted(dim_cnt, key=lambda x: (_dim_rank(x), x))
+    ]
+    weakest = min(dims_out, key=lambda x: x["score"]) if dims_out else None
+    try:
+        tgt = float(target_band) if target_band not in (None, "") else None
+    except (TypeError, ValueError):
+        tgt = None
+    cutoff = tgt if (tgt and tgt > 0) else 6.5
+    weak_all = sorted(latest.values(), key=lambda x: (x["total"], x["created_at"] or ""))
+    weak = [w for w in weak_all if w["total"] < cutoff][:10]
+    if len(weak) < 5:
+        seen = {w["question_id"] for w in weak}
+        for w in weak_all:
+            if w["question_id"] in seen:
+                continue
+            weak.append(w)
+            seen.add(w["question_id"])
+            if len(weak) >= 5:
+                break
+    weak_out = [{
+        "question_id": w["question_id"],
+        "total": round(w["total"], 1),
+        "created_at": w["created_at"],
+        "part": w["part"],
+        "gap": round(max(0.0, cutoff - w["total"]), 1),
+    } for w in weak[:10]]
+    return {
+        "reviews": len(rows),
+        "graded": len(totals),
+        "avg_total": round(sum(totals) / len(totals), 1) if totals else None,
+        "best_total": round(max(totals), 1) if totals else None,
+        "target_band": tgt,
+        "dims": dims_out,
+        "weakest_dim": weakest["name"] if weakest else None,
+        "trend": trend[-12:],
+        "by_part": [{"part": p, "reviews": len(v), "avg": round(sum(v) / len(v), 1) if v else None} for p, v in by_part.items()],
+        "weak": weak_out,
+        "weak_cutoff": cutoff,
+        "practiced": len(latest),
+    }
 
 
 # ---------------- 每个用户自己的 AI 配置 ----------------
