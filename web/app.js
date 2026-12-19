@@ -548,10 +548,32 @@ function categoryGroups(kind, cats) {
   if (rest.length) groups.push({ name: '更多类别', icon: '📦', cats: rest });
   return groups;
 }
+/* 用户可在「我的设置 → 导航名字」里给左边 5 个入口改名；没改就用默认名 */
+function defaultNavTitle(id) {
+  const n = NAV.find(x => x.id === id);
+  if (n) return n.title;
+  return PART_META[id] ? PART_META[id].name : id;
+}
+function navName(id) {
+  let custom = '';
+  if (typeof PROF !== 'undefined' && PROF && PROF.nav_names && typeof PROF.nav_names === 'object') {
+    custom = String(PROF.nav_names[id] || '').trim();
+  }
+  return custom ? custom.slice(0, 12) : defaultNavTitle(id);
+}
+/* 弹窗标题里用：Part 2 保留括号说明，其余沿用原来的显示方式 */
+function practiceKindName(p) {
+  if (p && p.p2) return `${navName('part2')}（Part 2）`;
+  if (state.view === 'part3') return navName('part3');
+  if (state.view === 'part1') return navName('part1');
+  if (state.view === 'part2') return navName('part2');
+  return `${navName('part1')} / ${navName('part3')}`;
+}
+
 const prettyExam = (s) => String(s)
-  .replace(/^Part 1/, '热身快问（Part 1）')
-  .replace(/^Part 2/, '话题卡独白（Part 2）')
-  .replace(/^Part 3/, '深度讨论（Part 3）');
+  .replace(/^Part 1/, () => `${navName('part1')}（Part 1）`)
+  .replace(/^Part 2/, () => `${navName('part2')}（Part 2）`)
+  .replace(/^Part 3/, () => `${navName('part3')}（Part 3）`);
 
 const collapsedGroups = new Set();
 const expandedGroups = new Set();
@@ -770,11 +792,16 @@ function renderNav() {
   const nav = $('#nav');
   nav.innerHTML = '';
   NAV.forEach(n => {
+    const title = navName(n.id);
     const a = el('a', 'nav-item' + (state.view === n.id ? ' active' : ''));
     a.href = 'javascript:void(0)';
+    a.title = `点右侧 ✎ 或在「我的设置 → 导航名字」里改名（现在叫：${title}）`;
     a.innerHTML = `<span class="nav-num">${n.num}</span>
-      <span class="nav-txt"><span class="nav-title">${n.title}</span><span class="nav-sub">${n.sub}</span></span>
+      <span class="nav-txt"><span class="nav-title">${esc(title)}</span><span class="nav-sub">${esc(n.sub)}</span></span>
+      <span class="nav-edit" role="button" aria-label="给「${esc(title)}」改名字" title="改这个名字">✎</span>
       <span class="nav-arrow">↗</span>`;
+    const edit = a.querySelector('.nav-edit');
+    if (edit) edit.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); openSettings(n.id); };
     a.onclick = () => { state.view = n.id; state.editing = false; render(); savePos(); };
     nav.appendChild(a);
   });
@@ -837,14 +864,14 @@ function renderStats() {
   const statHead = (key, done, total, unit) => {
     const m = PART_META[key];
     return `<div class="stat-row">
-        <span class="stat-name"><i class="stat-ic">${m.icon}</i>${m.name}<em class="stat-exam">${m.exam} · ${m.stage}</em></span>
+        <span class="stat-name"><i class="stat-ic">${m.icon}</i>${esc(navName(key))}<em class="stat-exam">${m.exam} · ${m.stage}</em></span>
         <span class="stat-meta">已练习 <em>${done}</em> / ${total} ${unit}</span>
       </div>
       <div class="stat-tag">${m.tagline} · 约 ${m.time}</div>`;
   };
   const box = $('#stats');
   box.innerHTML = `
-    <button class="stat stat-btn${state.view === 'part1' ? ' current' : ''}" type="button" data-view="part1" title="切换到「热身快问」">
+    <button class="stat stat-btn${state.view === 'part1' ? ' current' : ''}" type="button" data-view="part1" data-part="part1" title="切换到「${esc(navName('part1'))}」">
       ${statHead('part1', s1.done, s1.total, '组')}
       <div class="bar"><i style="width:${pct(s1.done, s1.total)}%"></i></div>
       <div class="stat-sub">
@@ -859,7 +886,7 @@ function renderStats() {
       </div>
     </button>
 
-    <button class="stat stat-btn${state.view === 'part2' ? ' current' : ''}" type="button" data-view="part2" title="切换到「话题卡独白」">
+    <button class="stat stat-btn${state.view === 'part2' ? ' current' : ''}" type="button" data-view="part2" data-part="part2" title="切换到「${esc(navName('part2'))}」">
       ${statHead('part2', s2.done, s2.total, '张')}
       <div class="bar"><i style="width:${pct(s2.done, s2.total)}%"></i></div>
       <div class="stat-sub">
@@ -876,7 +903,7 @@ function renderStats() {
       </div>
     </button>
 
-    <button class="stat stat-btn${state.view === 'part3' ? ' current' : ''}" type="button" data-view="part3" title="切换到「深度讨论」">
+    <button class="stat stat-btn${state.view === 'part3' ? ' current' : ''}" type="button" data-view="part3" data-part="part3" title="切换到「${esc(navName('part3'))}」">
       ${statHead('part3', s3.done, s3.total, '主题')}
       <div class="bar"><i style="width:${pct(s3.done, s3.total)}%"></i></div>
       <div class="stat-sub">
@@ -962,7 +989,7 @@ function renderNotes() {
 
   const tabs = el('div', 'notes-tabs');
   keys.forEach(k => {
-    const t = el('div', 'tab' + (state.notesTab === k ? ' active' : ''), `${PART_META[k].name} · 答题法则`);
+    const t = el('div', 'tab' + (state.notesTab === k ? ' active' : ''), `${navName(k)} · 答题法则`);
     t.onclick = () => { state.notesTab = k; render(); savePos(); };
     tabs.appendChild(t);
   });
@@ -1003,7 +1030,7 @@ function renderExpressions() {
   const wrap = el('div', 'panel');
   wrap.style.gridColumn = '1 / -1';
   wrap.appendChild(el('div', 'panel-head',
-    `<span class="panel-title">句型收藏</span><span class="panel-hint">${EXPRESSIONS.reduce((n, g) => n + g.items.length, 0)} 条 · 点击可朗读</span>`));
+    `<span class="panel-title">${esc(navName('exp'))} · 句型收藏</span><span class="panel-hint">${EXPRESSIONS.reduce((n, g) => n + g.items.length, 0)} 条 · 点击可朗读</span>`));
 
   const body = el('div', 'notes-body');
   const cols = el('div', 'exp-cols');
@@ -1093,7 +1120,7 @@ function renderPracticeView() {
   left.id = 'topicPanel';
   const qTotal = isP2 ? list.length : list.reduce((n, t) => n + t.qs.length, 0);
   left.appendChild(el('div', 'panel-head',
-    `<span class="panel-title">${meta.icon} ${meta.name} · 目录</span>
+    `<span class="panel-title">${meta.icon} ${esc(navName(metaKey))} · 目录</span>
      <span class="panel-hint">${list.length} ${isP2 ? '张卡片' : '主题'} · ${cats.length} 小类 · ${qTotal} 题</span>
      <button class="rand-btn" id="randBtn" type="button" title="按当前筛选随机抽一题">随机一题</button>`));
   /* 这个分类是什么、和考试什么关系、怎么计时，一眼看明白 */
@@ -1132,9 +1159,9 @@ function renderPracticeView() {
     </label>
     <div class="selects">
       <select id="catSel" title="切换练习分类（对应雅思口语三关）" aria-label="切换练习分类">
-        <option value="part1" ${state.view === 'part1' ? 'selected' : ''}>热身快问 · 第 1 关</option>
-        <option value="part2" ${state.view === 'part2' ? 'selected' : ''}>话题卡独白 · 第 2 关</option>
-        <option value="part3" ${state.view === 'part3' ? 'selected' : ''}>深度讨论 · 第 3 关</option>
+        <option value="part1" ${state.view === 'part1' ? 'selected' : ''}>${esc(navName('part1'))} · 第 1 关</option>
+        <option value="part2" ${state.view === 'part2' ? 'selected' : ''}>${esc(navName('part2'))} · 第 2 关</option>
+        <option value="part3" ${state.view === 'part3' ? 'selected' : ''}>${esc(navName('part3'))} · 第 3 关</option>
       </select>
       <select id="catFilterSel" title="按类别筛选（已按大类分组）" aria-label="按类别筛选">
         <option value="all" ${state.catFilter === 'all' ? 'selected' : ''}>全部类别（${cats.length} 小类 · ${groups.length} 组）</option>
@@ -1574,7 +1601,7 @@ function openPractice(ctx) {
 function buildReportText(p) {
   const r = p.report || {};
   const lines = [
-    `【慢慢说 · 学习复盘】${p.p2 ? '话题卡独白（Part 2）' : '热身快问 / 深度讨论（Part 1 / 3）'}`,
+    `【慢慢说 · 学习复盘】${p.p2 ? `${navName('part2')}（Part 2）` : `${navName('part1')} / ${navName('part3')}（Part 1 / 3）`}`,
     `话题：${(p.topic && p.topic.name) || ''}`,
     `题目：${(p.q && p.q.zh) || ''}`,
     `时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`,
@@ -1640,7 +1667,7 @@ function renderPracticeModal() {
   if (p.stage === 'ready') {
     m.innerHTML = `
       <div class="modal-head">
-        <span class="modal-title">练习 · ${p.p2 ? '话题卡独白（Part 2）' : (state.view === 'part3' ? '深度讨论' : state.view === 'part1' ? '热身快问' : '热身快问 / 深度讨论')}</span>
+        <span class="modal-title">练习 · ${esc(practiceKindName(p))}</span>
         <button class="modal-close" id="mClose">×</button>
       </div>
       <div class="modal-body">
@@ -1775,7 +1802,7 @@ function renderPracticeModal() {
     const hist = HIST[histKey] || [];
     m.innerHTML = `
       <div class="modal-head">
-        <span class="modal-title">AI 复盘 · ${p.p2 ? '话题卡独白（Part 2）' : (state.view === 'part3' ? '深度讨论' : state.view === 'part1' ? '热身快问' : '热身快问 / 深度讨论')}
+        <span class="modal-title">AI 复盘 · ${esc(practiceKindName(p))}
           <span style="font-size:10px;color:var(--ink-3);letter-spacing:.04em;margin-left:8px">
             ${r.engine === 'llm' ? '大模型评分' : '本地规则评分'}
           </span>
@@ -1874,7 +1901,7 @@ function renderPracticeModal() {
     const when = d.created_at ? new Date(d.created_at).toLocaleString('zh-CN', { hour12: false }) : '';
     m.innerHTML = `
       <div class="modal-head">
-        <span class="modal-title">历史复盘 · ${p.p2 ? '话题卡独白（Part 2）' : (state.view === 'part3' ? '深度讨论' : state.view === 'part1' ? '热身快问' : '热身快问 / 深度讨论')}
+        <span class="modal-title">历史复盘 · ${esc(practiceKindName(p))}
           <span style="font-size:10px;color:var(--ink-3);letter-spacing:.04em;margin-left:8px">${esc(when)}</span>
         </span>
         <button class="modal-close" id="mClose">×</button>
@@ -2546,7 +2573,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------------- 我的设置 / 我的题库 ---------------- */
-const PROF = { exam_date: '', target_band: 6.5, daily_goal: 3 };
+const PROF = { exam_date: '', target_band: 6.5, daily_goal: 3, theme: 'warm', nav_names: {} };
 const BANK = [];
 
 async function loadProfile() {
@@ -2603,9 +2630,13 @@ function customPartOf(id) {
   return m ? Number(m[1]) : 1;
 }
 
-function openSettings() {
+function openSettings(focusNav) {
   renderSettings();
   document.getElementById('setOverlay').classList.add('show');
+  if (typeof focusNav === 'string') {
+    const inp = document.querySelector(`#setModal [data-nav="${focusNav}"]`);
+    if (inp) setTimeout(() => { try { inp.scrollIntoView({ block: 'center' }); inp.focus(); inp.select(); } catch (e) {} }, 30);
+  }
 }
 function closeSettings() {
   document.getElementById('setOverlay').classList.remove('show');
@@ -2619,6 +2650,7 @@ function renderSettings() {
   const box = document.getElementById('setModal');
   const bands = [5, 5.5, 6, 6.5, 7, 7.5, 8];
   const goals = [1, 2, 3, 5, 8, 10];
+  const customNames = (PROF.nav_names && typeof PROF.nav_names === 'object') ? PROF.nav_names : {};
   box.innerHTML = `
     <div class="modal-head">
       <span class="modal-title">我的设置<span class="ai-badge-cur">${examBadgeText()}</span></span>
@@ -2657,6 +2689,16 @@ function renderSettings() {
       <div class="hint" style="margin-top:4px">今天已经练了 ${todayCount()} 题${PROF.daily_goal ? ' / 目标 ' + PROF.daily_goal + ' 题' : ''}${PROF.daily_goal && todayCount() >= PROF.daily_goal ? ' · 今日目标达成 ✓' : ''}（同一道题多次复盘只算 1 题）。</div>
 
       <div class="ai-sep"></div>
+      <div class="ai-sec-title"><span>导航名字（左边 5 个入口）</span><button class="ai-btn ghost" id="navReset" type="button" style="padding:2px 8px;font-size:10.5px">恢复默认</button></div>
+      <div class="hint" style="margin:-2px 0 10px">可以给 5 个入口起自己顺口的名字，比如把「口语要点」改成「答题笔记」，最多 12 个字；留空就用默认名。只改显示，题库和记录都不变。</div>
+      <div class="navname-grid">
+        ${NAV.map(n => `<label class="navname-field">
+          <span class="navname-orig"><em>${n.num}</em>${esc(n.title)}</span>
+          <input data-nav="${n.id}" type="text" maxlength="12" value="${esc(customNames[n.id] || '')}" placeholder="${esc(n.title)}" autocomplete="off">
+        </label>`).join('')}
+      </div>
+
+      <div class="ai-sep"></div>
       <div class="ai-sec-title"><span>我的数据</span></div>
       <div class="ai-foot" style="margin-top:0">
         <button class="ai-btn" id="backupBtn" type="button">导出我的数据（JSON）</button>
@@ -2675,6 +2717,13 @@ function renderSettings() {
   const $s = id => document.getElementById(id);
   $s('setClose').onclick = closeSettings;
   $s('onboardBtn').onclick = () => { closeSettings(); openOnboarding(); };
+  $s('navReset').onclick = () => {
+    box.querySelectorAll('[data-nav]').forEach(inp => { inp.value = ''; });
+    status('已清空自定义名字，点「保存设置」生效', '');
+  };
+  box.querySelectorAll('[data-nav]').forEach(inp => {
+    inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $s('setSave').click(); } });
+  });
 
   const status = (t, tone) => {
     const n = $s('setStatus');
@@ -2685,10 +2734,17 @@ function renderSettings() {
   $s('setSave').onclick = async () => {
     setSoundSetting($s('setSound').checked);
     const wantName = ($s('setName').value || '').trim();
+    const navPatch = {};
+    box.querySelectorAll('[data-nav]').forEach(inp => {
+      const id = inp.dataset.nav;
+      const v = (inp.value || '').replace(/\s+/g, ' ').trim().slice(0, 12);
+      if (v && v !== defaultNavTitle(id)) navPatch[id] = v;
+    });
     const patch = {
       exam_date: $s('setExam').value,
       target_band: Number($s('setBand').value),
-      daily_goal: Number($s('setGoal').value)
+      daily_goal: Number($s('setGoal').value),
+      nav_names: navPatch
     };
     status('保存中…', '');
     try {
@@ -2709,7 +2765,7 @@ function renderSettings() {
       localStorage.setItem(profileKey(), JSON.stringify(PROF));
       examDate = PROF.exam_date || '';
       localStorage.setItem(examKey(), examDate);
-      renderTop();
+      render();
       renderSettings();
       status('已保存', 'ok');
     } catch (e) {
@@ -2812,7 +2868,7 @@ function openMenu() {
     </div>
     <div class="menu-list">
       <button class="menu-item" data-act="bank" type="button">我的题库<span>导入 / 导出 / 删除</span></button>
-      <button class="menu-item" data-act="set" type="button">我的设置<span>考试日期 · 目标分</span></button>
+      <button class="menu-item" data-act="set" type="button">我的设置<span>导航名字 · 主题 · 考试日期</span></button>
       <button class="menu-item" data-act="ai" type="button">模型与密钥<span>${API.llm ? '已接入' : '还没填 Key'}</span></button>
       <button class="menu-item" data-act="user" type="button">切换 / 新建用户<span>各记各的</span></button>
       <button class="menu-item" data-act="export" type="button">导出全部答案<span>.txt</span></button>
@@ -2837,18 +2893,48 @@ function closeMenu() {
   document.getElementById('menuOverlay').classList.remove('show');
 }
 
+/* 跳到某个自建主题（导入成功后 / 列表里点「去练习」），清掉筛选并展开它所在的「更多类别」分组 */
+function focusTopicById(id, part) {
+  const p = Number(part) === 2 ? 2 : Number(part) === 3 ? 3 : 1;
+  const arr = p === 2 ? PART2 : p === 3 ? PART3 : PART1;
+  const idx = arr.findIndex(x => x.id === id);
+  if (idx < 0) return false;
+  state.view = p === 2 ? 'part2' : p === 3 ? 'part3' : 'part1';
+  const st = p === 2 ? state.p2 : p === 3 ? state.p3 : state.p1;
+  st.topic = idx;
+  if (p !== 2) st.qi = 0;
+  state.catFilter = 'all';
+  state.search = '';
+  state.status = 'all';
+  state.editing = false;
+  render();
+  savePos();
+  return true;
+}
+
 function renderBank() {
   const box = document.getElementById('bankModal');
   const mine = BANK.length;
+  const curViewPart = state.view === 'part2' ? 2 : state.view === 'part3' ? 3 : 1;
+  const partLabel = (p) => `${PART_META['part' + p].icon} ${esc(navName('part' + p))}`;
   box.innerHTML = `
     <div class="modal-head">
       <span class="modal-title">我的题库<span class="ai-badge-cur">${mine} 个自建主题</span></span>
       <button class="modal-close" id="bkClose">×</button>
     </div>
     <div class="ai-body">
-      <p class="ai-lead">把你自己整理的题放进来，导入后会自动跳到对应练习分类并选中新题，和内置题一样能练、能复盘、能导出。</p>
+      <p class="ai-lead">每个主题按 <code>part</code> 归到三个练习分类之一：<b>1 = ${partLabel(1)}（Part 1）</b>、<b>2 = ${partLabel(2)}（Part 2）</b>、<b>3 = ${partLabel(3)}（Part 3）</b>。导入后会自动跳到对应分类并选中新题，归在「📦 更多类别 · 我的题库」分组里，和内置题一样能练、能复盘、能导出。</p>
 
-      <div class="ai-foot" style="margin-top:0">
+      <div class="bk-target">
+        <label for="bkTargetPart">JSON 里没写 <code>part</code> 的题，统一归到</label>
+        <select id="bkTargetPart" aria-label="默认导入到哪个练习分类">
+          <option value="1" ${curViewPart === 1 ? 'selected' : ''}>☕ ${esc(navName('part1'))}（Part 1 · 快问快答）</option>
+          <option value="2" ${curViewPart === 2 ? 'selected' : ''}>🎴 ${esc(navName('part2'))}（Part 2 · 话题卡独白）</option>
+          <option value="3" ${curViewPart === 3 ? 'selected' : ''}>💬 ${esc(navName('part3'))}（Part 3 · 深度讨论）</option>
+        </select>
+      </div>
+
+      <div class="ai-foot" style="margin-top:12px">
         <button class="ai-btn" id="bkTpl" type="button">下载模板</button>
         <button class="ai-btn" id="bkExport" type="button">导出我的题库</button>
         <button class="ai-btn" id="bkFile" type="button">选文件导入</button>
@@ -2860,31 +2946,85 @@ function renderBank() {
         <label>或者直接粘贴 JSON（格式见模板）</label>
         <textarea id="bkText" spellcheck="false" placeholder='{"topics":[{"part":1,"name":"我的专业","questions":[{"zh":"你为什么选这个专业？","sample":"I chose it because ..."}]}]}' style="width:100%;min-height:130px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);padding:10px 12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.7;outline:none;resize:vertical"></textarea>
       </div>
+      <div class="bk-preview" id="bkPreview">粘贴 JSON 或选文件后，这里会实时显示每个主题将归到哪个分类。</div>
       <div class="ai-foot" style="margin-top:8px">
         <button class="ai-btn primary" id="bkImport" type="button">导入</button>
         <span class="hint" style="margin:0">part 1/3 用 questions，part 2 用 cue + bullets；最多一次 100 个主题。</span>
       </div>
 
       <div class="ai-sep"></div>
-      <div class="ai-sec-title"><span>我导入的主题</span></div>
+      <div class="ai-sec-title"><span>我导入的主题（点「去练习」直接定位）</span></div>
       <div id="bkList" style="max-height:220px;overflow:auto">
-        ${mine ? BANK.map(t => `
+        ${mine ? BANK.map(t => {
+          const p = Number(t.part) || customPartOf(t.id);
+          return `
           <div class="bk-row">
-            <span class="bk-part">Part ${Number(t.part) || customPartOf(t.id)}</span>
+            <span class="bk-part" title="对应 Part ${p}">${PART_META['part' + p].icon} ${esc(navName('part' + p))}</span>
             <span class="bk-name">${esc(t.name)}</span>
-            <span class="bk-count">${(t.qs || []).length} ${Number(t.part) === 2 ? '篇' : '题'}</span>
-            <button class="ai-btn bk-del" data-id="${t.id}" type="button">删除</button>
-          </div>`).join('') : '<div class="hint">还没有导入过，内置题库不受影响。</div>'}
+            <span class="bk-count">${(t.qs || []).length} ${p === 2 ? '篇' : '题'}</span>
+            <button class="ai-btn bk-go" data-id="${esc(t.id)}" data-part="${p}" type="button">去练习</button>
+            <button class="ai-btn bk-del" data-id="${esc(t.id)}" type="button">删除</button>
+          </div>`;
+        }).join('') : '<div class="hint">还没有导入过，内置题库不受影响。</div>'}
       </div>
     </div>`;
 
   const $b = id => document.getElementById(id);
+  const targetPart = () => {
+    const v = Number($b('bkTargetPart').value);
+    return v === 2 || v === 3 ? v : 1;
+  };
   const status = (t, tone) => {
     const n = $b('bkStatus');
     n.textContent = t || '';
     n.className = 'ai-status' + (tone ? ' ' + tone : '');
   };
+  const updatePreview = () => {
+    const pv = $b('bkPreview');
+    if (!pv) return;
+    const raw = $b('bkText').value.trim();
+    if (!raw) {
+      pv.className = 'bk-preview';
+      pv.textContent = '粘贴 JSON 或选文件后，这里会实时显示每个主题将归到哪个分类。';
+      return;
+    }
+    let data;
+    try { data = JSON.parse(raw); } catch (e) {
+      pv.className = 'bk-preview bad';
+      pv.textContent = 'JSON 还没写对：' + String(e.message || '').slice(0, 80);
+      return;
+    }
+    const rawTopics = Array.isArray(data) ? data : (data && data.topics) || [];
+    if (!Array.isArray(rawTopics) || !rawTopics.length) {
+      pv.className = 'bk-preview bad';
+      pv.textContent = '里面没有 topics 数组，或者 topics 是空的。';
+      return;
+    }
+    const count = { 1: 0, 2: 0, 3: 0 };
+    let filled = 0, badPart = 0, badName = 0;
+    const names = [];
+    rawTopics.forEach(t => {
+      if (!t || typeof t !== 'object' || Array.isArray(t)) { badPart++; return; }
+      const raw = t.part;
+      const missing = raw === undefined || raw === null || raw === '';
+      const pn = missing ? targetPart() : Number(raw);
+      if (missing) filled++;
+      if (pn === 1 || pn === 2 || pn === 3) count[pn]++; else badPart++;
+      if (!String(t.name || '').trim()) badName++;
+      if (names.length < 4 && String(t.name || '').trim()) names.push(String(t.name).trim());
+    });
+    const bits = [1, 2, 3].filter(p => count[p]).map(p => `${partLabel(p)} <b>${count[p]}</b> 个`);
+    pv.className = 'bk-preview' + (badPart || badName ? ' bad' : '');
+    const warn = [
+      badPart ? `${badPart} 个主题的 part 不是 1/2/3` : '',
+      badName ? `${badName} 个主题缺 name` : ''
+    ].filter(Boolean);
+    pv.innerHTML = `<div class="bk-pv-head">将导入 <b>${rawTopics.length}</b> 个主题：${bits.join(' · ') || '（暂时没有可归类的主题）'}</div>
+      <div class="bk-pv-sub">${filled ? `其中 ${filled} 个没写 part，按上面选的归到「${partLabel(targetPart())}」；` : ''}导入后会出现在对应分类的「📦 更多类别 · 我的题库」里${names.length ? '：' + names.map(esc).join('、') + (rawTopics.length > names.length ? '…' : '') : ''}${warn.length ? ` · <em>⚠ ${warn.join('，')}</em>` : ''}</div>`;
+  };
   $b('bkClose').onclick = closeBank;
+  $b('bkText').addEventListener('input', updatePreview);
+  $b('bkTargetPart').addEventListener('change', updatePreview);
 
   $b('bkTpl').onclick = async () => {
     try {
@@ -2909,7 +3049,8 @@ function renderBank() {
     if (!f) return;
     $b('bkText').value = await f.text();
     ev.target.value = '';
-    status('文件已读取，点「导入」确认', '');
+    updatePreview();
+    status('文件已读取，确认预览无误后点「导入」', '');
   };
 
   $b('bkImport').onclick = async () => {
@@ -2922,8 +3063,15 @@ function renderBank() {
       status('JSON 格式不对：' + e.message.slice(0, 60), 'err');
       return;
     }
-    const topics = Array.isArray(data) ? data : (data.topics || []);
-    if (!topics.length) { status('里面没有 topics 数组', 'err'); return; }
+    const rawTopics = Array.isArray(data) ? data : (data.topics || []);
+    if (!rawTopics.length) { status('里面没有 topics 数组', 'err'); return; }
+    /* 没写 part 的主题按上面选的默认分类补上；写了的保持原样 */
+    const defPart = targetPart();
+    const topics = rawTopics.map(t => {
+      if (!t || typeof t !== 'object' || Array.isArray(t)) return t;
+      if (t.part === undefined || t.part === null || t.part === '') return Object.assign({}, t, { part: defPart });
+      return t;
+    });
     status('导入中…', '');
     try {
       const r = await apiSend('POST', '/api/topics/import', { topics });
@@ -2939,31 +3087,26 @@ function renderBank() {
       })));
       paintBankDot();
       if (r.stats) SERVER_STATS = r.stats;
+      const okMsg = `导入成功：${r.count} 个主题`;
       /* 导入后直接跳到第一个新主题，所在的「更多类别」分组会自动展开，不会让用户找不到 */
       const firstImp = r.imported && r.imported[0];
-      if (firstImp && firstImp.id) {
-        const part = Number(topics[0].part) || 1;
-        state.view = part === 2 ? 'part2' : part === 3 ? 'part3' : 'part1';
-        const arr = part === 2 ? PART2 : part === 3 ? PART3 : PART1;
-        const idx = arr.findIndex(x => x.id === firstImp.id);
-        if (idx >= 0) {
-          const st = part === 2 ? state.p2 : part === 3 ? state.p3 : state.p1;
-          st.topic = idx;
-          if (part !== 2) st.qi = 0;
-        }
-        state.catFilter = 'all';
-        state.search = '';
-        state.status = 'all';
-        state.editing = false;
-      }
+      if (firstImp && firstImp.id) focusTopicById(firstImp.id, topics[0].part);
       renderBank();
-      render();
-      savePos();
-      status(`导入成功：${r.count} 个主题`, 'ok');
+      const fresh = document.getElementById('bkStatus');
+      if (fresh) { fresh.textContent = okMsg; fresh.className = 'ai-status ok'; }
     } catch (e) {
       status('导入失败：' + e.message, 'err');
     }
   };
+
+  box.querySelectorAll('.bk-go').forEach(btn => {
+    btn.onclick = () => {
+      if (focusTopicById(btn.dataset.id, btn.dataset.part)) {
+        closeBank();
+        toast('已定位到「' + (btn.closest('.bk-row')?.querySelector('.bk-name')?.textContent || '新题') + '」');
+      }
+    };
+  });
 
   box.querySelectorAll('.bk-del').forEach(btn => {
     btn.onclick = async () => {

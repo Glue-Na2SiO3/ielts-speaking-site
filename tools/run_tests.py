@@ -45,6 +45,7 @@ DEFAULT_SCRIPTS = [
     "tools/test_seed_sync.py",
     "tools/test_auto_backup.py",
     "tools/test_iter10.py",
+    "tools/test_profile_custom.py",
 ]
 
 

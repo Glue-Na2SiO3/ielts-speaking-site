@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="1.6.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="1.7.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -256,11 +256,18 @@ def topics(part: int | None = Query(default=None, ge=1, le=3),
 
 
 # ---------------- 用户设置 ----------------
+NAV_NAME_KEYS = ("notes", "part1", "part2", "part3", "exp")
+PROFILE_KEYS = ("exam_date", "target_band", "daily_goal", "theme", "nav_names")
+THEMES = ("warm", "forest", "ocean", "dusk")
+
+
 class ProfileIn(BaseModel):
     nickname: str | None = Field(default=None, max_length=40)
     exam_date: str | None = Field(default=None, max_length=20)
     target_band: float | None = Field(default=None, ge=0, le=9)
     daily_goal: int | None = Field(default=None, ge=0, le=50)
+    theme: str | None = Field(default=None, max_length=16)
+    nav_names: dict[str, str] | None = None
 
 
 @app.get("/api/profile", dependencies=[Depends(auth)])
@@ -280,6 +287,19 @@ def _profile_patch(body: ProfileIn) -> dict:
             except ValueError:
                 raise HTTPException(status_code=400, detail="考试日期要写成 2026-05-16 这种格式") from None
         patch["exam_date"] = raw
+    if "theme" in patch:
+        if patch["theme"] not in THEMES:
+            raise HTTPException(status_code=400, detail="页面主题只能是 " + " / ".join(THEMES))
+    if "nav_names" in patch:
+        raw_names = patch["nav_names"] or {}
+        clean: dict[str, str] = {}
+        for key in NAV_NAME_KEYS:
+            val = raw_names.get(key)
+            if isinstance(val, str):
+                val = " ".join(val.split())[:12]
+                if val:
+                    clean[key] = val
+        patch["nav_names"] = clean
     return patch
 
 
@@ -698,7 +718,7 @@ def restore(body: RestoreIn, uid: int = Depends(current_user)):
         db.save_answer(uid, qid, content)
         n += 1
     if body.profile:
-        allowed = {k: v for k, v in body.profile.items() if k in ("exam_date", "target_band", "daily_goal")}
+        allowed = {k: v for k, v in body.profile.items() if k in PROFILE_KEYS}
         try:
             prof = ProfileIn(**allowed)
         except ValidationError:
