@@ -5351,7 +5351,7 @@ function renderSettings() {
         <input type="file" id="restoreFile" accept=".json" style="display:none">
         <button class="ai-btn" id="clearPracticeBtn" type="button" style="color:#B4593F" title="清空答案、复盘、录音、收藏、表达本、模考记录，保留账号、设置与自建题库">清空我的练习记录</button>
       </div>
-      <div class="hint">导出的是答案 + 复盘记录 + 设置，换电脑或重装后能恢复。录音文件不包含在内。「清空我的练习记录」会删除答案、历史复盘、录音、收藏、表达本和模考记录，<b>保留账号、设置与自建题库</b>，删了拿不回来（建议先导出备份或先点底部「导出我的数据」）。</div>
+      <div class="hint">导出的是答案 + 历史复盘（含逐句诊断 / 发音预估 / 考官追问）+ 收藏 + 表达本 + <b>模考记录</b> + 设置，换电脑或重装后能恢复。录音文件不包含在内。「清空我的练习记录」会删除答案、历史复盘、录音、收藏、表达本和模考记录，<b>保留账号、设置与自建题库</b>，删了拿不回来（建议先导出备份或先点底部「导出我的数据」）。</div>
 
       <div class="ai-foot" style="margin-top:18px">
         <button class="ai-btn primary" id="setSave" type="button">保存设置</button>
@@ -5510,9 +5510,18 @@ function renderSettings() {
         profile: data.profile || null,
         reports: data.reports || [],
         favorites: data.favorites || [],
-        phrases: data.phrases || []
+        phrases: data.phrases || [],
+        mocks: Array.isArray(data.mocks) ? data.mocks : []
       });
-      status(`恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘${r.favorites ? '、' + r.favorites + ' 条收藏' : ''}${r.phrases ? '、' + r.phrases + ' 句好句' : ''}`, 'ok');
+      const buildRestoreMsg = (res) => {
+        const parts = [`${res.restored || 0} 条答案`, `${res.reports || 0} 条历史复盘`];
+        if (res.favorites) parts.push(`${res.favorites} 条收藏`);
+        if (res.phrases) parts.push(`${res.phrases} 句好句`);
+        if (res.mocks) parts.push(`${res.mocks} 条模考记录`);
+        return '恢复成功：' + parts.join('、');
+      };
+      const restoreMsg = buildRestoreMsg(r);
+      status(restoreMsg, 'ok');
       const s = await apiGet('/api/state');
       SERVER_STATS = s.stats || SERVER_STATS;
       FAV.clear();
@@ -5531,9 +5540,13 @@ function renderSettings() {
         (HIST[rr.question_id] = HIST[rr.question_id] || []).push(rr);
       });
       await loadProfile();
+      if (Array.isArray(data.mocks) && data.mocks.length) { try { localMocksSet(data.mocks); } catch (e) {} }
+      try { refreshStats(); } catch (e) {}
       render();
       renderSettings();
-      document.getElementById('setStatus').textContent = `恢复成功：${r.restored} 条答案、${r.reports || 0} 条历史复盘${r.favorites ? '、' + r.favorites + ' 条收藏' : ''}${r.phrases ? '、' + r.phrases + ' 句好句' : ''}`;
+      const stRestore = document.getElementById('setStatus');
+      if (stRestore) { stRestore.textContent = restoreMsg; stRestore.className = 'ai-status ok'; }
+      toast(restoreMsg);
     } catch (e) { status('恢复失败：' + e.message, 'err'); }
     ev.target.value = '';
   };
