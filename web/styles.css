@@ -1541,3 +1541,11 @@ button:not(:disabled):active{transform:translateY(1px);}
 @media (prefers-reduced-motion:reduce){
   .rec-dot,.timer.urgent,.mic-wave i,.sk{animation:none !important;}
 }
+
+/* ---------- v3.2 回放变速 / 严格度 ---------- */
+.rate-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-2px 0 10px;font-size:12px;color:var(--muted);}
+.rate-row > span{margin-right:2px;letter-spacing:.02em;}
+.rate-btn{border:1px solid var(--line);background:var(--panel-2);color:var(--ink);font:inherit;font-size:12px;line-height:1;padding:5px 10px;border-radius:999px;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease,transform .1s ease;}
+.rate-btn:hover{border-color:var(--accent);color:var(--accent);}
+.rate-btn:active{transform:translateY(1px);}
+.rate-btn.on{background:var(--accent);border-color:var(--accent);color:#fff;}

@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.1.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.2.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -265,8 +265,10 @@ def topics(part: int | None = Query(default=None, ge=1, le=3),
 
 # ---------------- 用户设置 ----------------
 NAV_NAME_KEYS = ("notes", "part1", "part2", "part3", "exp")
-PROFILE_KEYS = ("exam_date", "target_band", "daily_goal", "theme", "nav_names", "voice")
+PROFILE_KEYS = ("exam_date", "target_band", "daily_goal", "theme", "nav_names", "voice", "scoring_strict", "auto_play")
 THEMES = ("warm", "forest", "ocean", "dusk")
+# 打分严格度：rule 评分整体偏移（宽松 +0.4 / 标准 0 / 严格 -0.4），大模型评分也会收到对应口吻提示
+STRICT_LEVELS = ("lenient", "standard", "strict")
 # 朗读音色：用浏览器自带语音合成（不花 token）；这里只记偏好，自动 / 美式 / 英式 / 澳式 / 加拿大 / 印度
 VOICE_LANGS = ("auto", "en-US", "en-GB", "en-AU", "en-CA", "en-IN")
 VOICE_DEFAULT = {"lang": "en-US", "rate": 0.92, "name": ""}
@@ -280,6 +282,8 @@ class ProfileIn(BaseModel):
     theme: str | None = Field(default=None, max_length=16)
     nav_names: dict[str, str] | None = None
     voice: dict | None = None
+    scoring_strict: str | None = Field(default=None, max_length=16)
+    auto_play: bool | None = None
 
 
 @app.get("/api/profile", dependencies=[Depends(auth)])
@@ -326,6 +330,9 @@ def _profile_patch(body: ProfileIn) -> dict:
         rate = round(min(1.3, max(0.6, rate)), 2)
         name = str(raw_voice.get("name") or "").strip()[:80]
         patch["voice"] = {"lang": lang, "rate": rate, "name": name}
+    if "scoring_strict" in patch:
+        if patch["scoring_strict"] not in STRICT_LEVELS:
+            raise HTTPException(status_code=400, detail="打分严格度只能是 " + " / ".join(STRICT_LEVELS))
     return patch
 
 
@@ -662,7 +669,8 @@ def review(body: ReviewIn, uid: int = Depends(current_user)):
         rec = db.get_recording(uid, recording_id)
         if not rec or rec.get("question_id") != body.question_id:
             recording_id = None
-    report = scoring.review(row, text, band_hint=(body.band_hint or "").strip()[:20], uid=uid)
+    report = scoring.review(row, text, band_hint=(body.band_hint or "").strip()[:20], uid=uid,
+                            strict=db.get_profile(uid).get("scoring_strict") or "standard")
     if recording_id is not None:
         report["recording_id"] = recording_id
     report_id = db.save_report(uid, body.question_id, text, report)

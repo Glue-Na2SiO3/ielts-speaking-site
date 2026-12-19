@@ -34,7 +34,7 @@ check("口头禅 fillers=3", h2["fillers"] == 3, h2["fillers"])
 print("== review：目标分传给大模型 ==")
 seen = {}
 orig_llm_review = scoring.llm_review
-scoring.llm_review = lambda q, t, band_hint="", uid=None: (seen.update(band_hint=band_hint, uid=uid) or {"engine": "llm", "total": 7})
+scoring.llm_review = lambda q, t, band_hint="", uid=None, strict="standard": (seen.update(band_hint=band_hint, uid=uid) or {"engine": "llm", "total": 7})
 try:
     r = scoring.review({}, "test", band_hint="7.0", uid=42)
     check("band_hint 透传", seen == {"band_hint": "7.0", "uid": 42}, seen)

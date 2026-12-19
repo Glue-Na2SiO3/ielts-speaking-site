@@ -1638,6 +1638,28 @@ function render() {
   if (state.view === 'notes') work.appendChild(renderNotes());
   else if (state.view === 'exp') work.appendChild(renderExpressions());
   else work.appendChild(renderPracticeView());
+  maybeAutoPlaySample();
+}
+
+/* 「自动朗读范文」偏好：切换到新题目时自动读一遍范文；出题浮层打开时不抢读 */
+let lastAutoKey = '';
+function maybeAutoPlaySample() {
+  if (!PROF || !PROF.auto_play) { lastAutoKey = ''; return; }
+  if (!['part1', 'part2', 'part3'].includes(state.view)) return;
+  if (document.querySelector('.overlay.show')) return;
+  const d = currentData();
+  const topic = d.list[d.st.topic];
+  if (!topic) return;
+  const qi = state.view === 'part2' ? 0 : Math.min(d.st.qi, Math.max(0, (topic.qs || []).length - 1));
+  const sample = state.view === 'part2' ? String(topic.a || '') : String((((topic.qs || [])[qi]) || {}).a || '');
+  const key = state.view + ':' + topic.id + '#' + qi;
+  if (!sample.trim() || key === lastAutoKey) return;
+  lastAutoKey = key;
+  setTimeout(() => {
+    if (!PROF.auto_play || key !== lastAutoKey) return;
+    if (document.querySelector('.overlay.show')) return;
+    speak(sample, null);
+  }, 420);
 }
 
 /* ---------------- 口语要点 ---------------- */
@@ -3155,6 +3177,13 @@ function renderPracticeModal() {
         <p class="practice-en">${esc(p.q.en)}</p>
         <p class="hint-line" style="margin-bottom:6px">${API.asr ? '录音会自动转写成文字，检查错词后点「生成复盘」；写多少评多少。' : '回忆刚才的表达，按原话写下来；写多长就评多长，一句话也能评。'}</p>
         <audio id="saidAudio" controls preload="metadata" style="width:100%;margin:2px 0 8px;${p.audioBlob ? '' : 'display:none'}"></audio>
+        <div class="rate-row" id="saidRateRow" style="${p.audioBlob ? '' : 'display:none'}">
+          <span>回放速度</span>
+          <button type="button" class="rate-btn" data-rate="0.75">0.75×</button>
+          <button type="button" class="rate-btn on" data-rate="1">1×</button>
+          <button type="button" class="rate-btn" data-rate="1.25">1.25×</button>
+          <button type="button" class="rate-btn" data-rate="1.5">1.5×</button>
+        </div>
         <textarea id="saidText" placeholder="Type what you said..." style="width:100%;min-height:150px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);padding:12px 14px;font-family:Georgia,serif;font-size:14px;line-height:1.9;outline:none;resize:vertical"></textarea>
         <div class="hint-line" id="asrHint" style="margin-top:8px">${p.audioBlob ? '录音已就绪' : (p.micFailed ? '麦克风没开，这次手写也可以' : '本次没有录音，可直接输入')}</div>
         <div class="rec-row">
@@ -3174,6 +3203,17 @@ function renderPracticeModal() {
       if (!p.audioUrl) p.audioUrl = URL.createObjectURL(p.audioBlob);
       au.src = p.audioUrl;
     }
+    const curRate = Number(p.playRate) || 1;
+    if (au) { try { au.playbackRate = curRate; } catch (e) {} }
+    m.querySelectorAll('#saidRateRow .rate-btn').forEach(rb => {
+      rb.classList.toggle('on', Number(rb.dataset.rate) === curRate);
+      rb.onclick = () => {
+        const rate = Number(rb.dataset.rate) || 1;
+        p.playRate = rate;
+        if (au) { try { au.playbackRate = rate; } catch (e) {} }
+        m.querySelectorAll('#saidRateRow .rate-btn').forEach(x => x.classList.toggle('on', x === rb));
+      };
+    });
     if (API.on && p.audioBlob && !p.uploaded && !p.asrBusy) {
       p.asrBusy = true;
       runAsr(p).finally(() => { p.asrBusy = false; });
@@ -4125,7 +4165,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------------- 我的设置 / 我的题库 ---------------- */
-const PROF = { exam_date: '', target_band: 6.5, daily_goal: 5, theme: 'warm', nav_names: {}, voice: { lang: 'en-US', rate: 0.92, name: '' } };
+const PROF = { exam_date: '', target_band: 6.5, daily_goal: 5, theme: 'warm', nav_names: {}, voice: { lang: 'en-US', rate: 0.92, name: '' }, scoring_strict: 'standard', auto_play: false };
 /* 每日任务可选题数：默认 5 题，其它随时可选（首页今日条和设置面板都从这儿取） */
 const GOAL_OPTIONS = [1, 2, 3, 5, 8, 10, 15, 20];
 const BANK = [];
@@ -4249,15 +4289,30 @@ function renderSettings() {
           <select id="setGoal">${goals.map(g => `<option value="${g}" ${Number(PROF.daily_goal) === g ? 'selected' : ''}>${g} 题</option>`).join('')}</select>
         </div>
         <div class="ai-field">
+          <label>打分严格度</label>
+          <select id="setStrict" title="只影响复盘评分：宽松整体 +0.4，严格整体 −0.4（本地规则）；大模型也会按对应口吻点评">
+            <option value="lenient" ${PROF.scoring_strict === 'lenient' ? 'selected' : ''}>宽松 · 多鼓励（+0.4）</option>
+            <option value="standard" ${(PROF.scoring_strict || 'standard') === 'standard' ? 'selected' : ''}>标准 · 贴近官方</option>
+            <option value="strict" ${PROF.scoring_strict === 'strict' ? 'selected' : ''}>严格 · 专挑毛病（−0.4）</option>
+          </select>
+        </div>
+        <div class="ai-field">
           <label>计时提示音</label>
           <label class="sound-toggle">
             <input type="checkbox" id="setSound" ${soundOn ? 'checked' : ''}>
             <span>开始作答、最后 5 秒和结束时响铃</span>
           </label>
         </div>
+        <div class="ai-field">
+          <label>自动朗读</label>
+          <label class="sound-toggle">
+            <input type="checkbox" id="setAutoPlay" ${PROF.auto_play ? 'checked' : ''}>
+            <span>切换到新题目时自动朗读范文</span>
+          </label>
+        </div>
       </div>
 
-      <div class="hint">改名只改显示名字，练习记录跟着人走；换人点左下角名字。</div>
+      <div class="hint">改名只改显示名字，练习记录跟着人走；换人点左下角名字。打分严格度只影响复盘评分（宽松整体 +0.4 / 严格整体 −0.4，AI 复盘按对应口吻点评）；自动朗读会在换到下一道有范文的题时生效（部分浏览器需要先点过页面才允许出声）。</div>
 
       <div class="hint" style="margin-top:4px">今天已经练了 ${todayCount()} 题${PROF.daily_goal ? ' / 目标 ' + PROF.daily_goal + ' 题' : ''}${PROF.daily_goal && todayCount() >= PROF.daily_goal ? ' · 今日目标达成 ✓' : ''}（同一道题多次复盘只算 1 题）。</div>
 
@@ -4407,6 +4462,8 @@ function renderSettings() {
       daily_goal: Number($s('setGoal').value),
       nav_names: navPatch,
       theme: pickedTheme ? pickedTheme.value : (PROF.theme || 'warm'),
+      scoring_strict: (document.getElementById('setStrict') && document.getElementById('setStrict').value) || PROF.scoring_strict || 'standard',
+      auto_play: !!(document.getElementById('setAutoPlay') && document.getElementById('setAutoPlay').checked),
       voice: {
         lang: pickedAcc ? pickedAcc.value : (voicePick.lang || 'en-US'),
         rate: Number($s('setVoiceRate').value) || 0.92,
@@ -4901,6 +4958,7 @@ function openIntensiveSheet(title, text, source) {
     <div class="int-bar">
       <button class="btn ghost mini" id="intAllBtn" type="button" title="从头连播整篇范文">▶ 连播全文</button>
       <button class="btn ghost mini${saved ? ' saved' : ''}" id="intSaveBtn" type="button" data-phrase="${esc(sampleText)}" title="把这篇范文收进我的表达本">${saved ? '★ 已收藏好句' : '＋ 收进表达本'}</button>
+      <button class="btn ghost mini" id="intSpeedBtn" type="button" title="放慢语速听清每个词（朗读和连播都会变慢）">🐢 慢速 0.75×</button>
       <label class="int-blind-toggle"><input type="checkbox" id="intBlind"><span>🙈 遮住原文（盲听）</span></label>
     </div>
     <div class="int-list" id="intList">
@@ -4919,6 +4977,13 @@ function openIntensiveSheet(title, text, source) {
   if (!box) return;
   const blindEl = box.querySelector('#intBlind');
   const listEl = box.querySelector('#intList');
+  let intSlow = false;
+  const say = (txt, btn) => {
+    if (!intSlow) { speak(txt, btn); return; }
+    const pref = Object.assign({}, voicePref());
+    pref.rate = Math.max(0.6, Math.min(1.3, pref.rate * 0.75));
+    speak(txt, btn, { pref });
+  };
 
   const applyBlind = () => {
     box.querySelectorAll('.int-row').forEach(row => {
@@ -4948,7 +5013,7 @@ function openIntensiveSheet(title, text, source) {
     }
     applyBlind();
     const play = row.querySelector('.int-play');
-    if (play) play.onclick = () => speak(sents[i], play);
+    if (play) play.onclick = () => say(sents[i], play);
     const rev = row.querySelector('.int-reveal');
     if (rev) rev.onclick = () => { row.classList.toggle('revealed'); applyBlind(); };
     const mine = row.querySelector('.int-mine');
@@ -5034,7 +5099,14 @@ function openIntensiveSheet(title, text, source) {
   sents.forEach((_, i) => paintRow(i));
 
   blindEl.onchange = () => { listEl.classList.toggle('blind', blindEl.checked); applyBlind(); };
-  box.querySelector('#intAllBtn').onclick = () => speak(sents.join(' '), box.querySelector('#intAllBtn'));
+  const speedBtn = box.querySelector('#intSpeedBtn');
+  if (speedBtn) speedBtn.onclick = () => {
+    intSlow = !intSlow;
+    speedBtn.textContent = intSlow ? '🐇 恢复原速' : '🐢 慢速 0.75×';
+    speedBtn.classList.toggle('saved', intSlow);
+    toast(intSlow ? '已切换慢速 0.75×，适合逐词模仿语调' : '已恢复你在设置里选定的朗读语速');
+  };
+  box.querySelector('#intAllBtn').onclick = () => { const b = box.querySelector('#intAllBtn'); say(sents.join(' '), b); };
   box.querySelector('#intSaveBtn').onclick = () => addPhrase(sampleText, source || '示范答案', box.querySelector('#intSaveBtn'));
 
   intensiveCleanup = () => {

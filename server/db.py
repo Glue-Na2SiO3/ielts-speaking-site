@@ -142,6 +142,8 @@ PROFILE_DEFAULT = {
     "theme": "warm",
     "nav_names": {},
     "voice": {"lang": "en-US", "rate": 0.92, "name": ""},
+    "scoring_strict": "standard",
+    "auto_play": False,
 }
 
 
@@ -258,7 +260,7 @@ def _migrate(con: sqlite3.Connection) -> None:
     con.execute("UPDATE topics SET user_id=? WHERE id LIKE 'c%'", (uid,))
 
 
-PROF_KEYS = ("exam_date", "target_band", "daily_goal", "theme", "nav_names", "voice")
+PROF_KEYS = ("exam_date", "target_band", "daily_goal", "theme", "nav_names", "voice", "scoring_strict", "auto_play")
 
 
 def init_db(force_reseed: bool = False) -> dict:

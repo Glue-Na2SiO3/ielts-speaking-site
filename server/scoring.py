@@ -45,13 +45,23 @@ DIM_NAMES = {
     "grammar": "语法 Grammar",
     "structure": "结构 Structure",
 }
+# 打分严格度整体偏移：宽松 +0.4 / 标准 0 / 严格 -0.4（用于本地规则引擎；大模型另给口吻提示）
+STRICT_OFFSETS = {"lenient": 0.4, "standard": 0.0, "strict": -0.4}
+
+
+def _strict_adjust(dims: dict, strict: str = "standard"):
+    """按打分严格度整体平移四项分数（0–9 夹紧），返回 (dims, total)。"""
+    off = STRICT_OFFSETS.get(strict or "standard", 0.0)
+    if off:
+        dims = {k: round(_clamp(float(v) + off, 0.0, 9.0), 1) for k, v in dims.items()}
+    return dims, round(sum(dims.values()) / max(1, len(dims)), 1)
 
 
 def _clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
 
 
-def heuristic(text: str, sample: str = "") -> dict:
+def heuristic(text: str, sample: str = "", strict: str = "standard") -> dict:
     """本地规则引擎，和前端旧版算法一致，离线也能出分。"""
     t = " ".join((text or "").split())
     words = WORD.findall(t)
@@ -87,7 +97,7 @@ def heuristic(text: str, sample: str = "") -> dict:
         "grammar": round(grammar, 1),
         "structure": round(structure, 1),
     }
-    total = round(sum(dims.values()) / len(dims), 1)
+    dims, total = _strict_adjust(dims, strict)
 
     good: list[str] = []
     bad: list[str] = []
@@ -125,6 +135,7 @@ def heuristic(text: str, sample: str = "") -> dict:
         "bad": bad[:3],
         "text": _plain(total, n, len(sents), dims, bad),
         "engine": "rule",
+        "strictness": strict if strict in STRICT_OFFSETS else "standard",
     }
 
 
@@ -150,7 +161,7 @@ SYSTEM_PROMPT = """你是雅思口语考官兼教练，评分严格贴合 IELTS 
 如果考生答案不足 15 词，四项均不超过 5.5，并在 bad 里指出答案过短。"""
 
 
-def llm_review(question: dict, transcript: str, band_hint: str = "", uid: int | None = None) -> dict:
+def llm_review(question: dict, transcript: str, band_hint: str = "", uid: int | None = None, strict: str = "standard") -> dict:
     q_zh = question.get("q_zh") or ""
     q_en = question.get("q_en") or ""
     sample = question.get("sample") or ""
@@ -161,6 +172,7 @@ def llm_review(question: dict, transcript: str, band_hint: str = "", uid: int | 
 考生答案（语音转写，可能有个别识别错误，请宽容处理拼写）：
 {transcript}
 {f'考生目标分数：{band_hint}（点评和改写向这个分数靠拢）' if band_hint else ''}
+评分严格度：{ {'lenient': '宽松（多鼓励，分数可略高于实际）', 'strict': '严格（对语法、搭配和重复更挑剔，分数按官方口径从严）'}.get(strict, '标准（按 IELTS 官方口径）') }
 请按要求输出 JSON。"""
 
     raw = llm.chat_json(SYSTEM_PROMPT, user, uid=uid)
@@ -174,7 +186,7 @@ def llm_review(question: dict, transcript: str, band_hint: str = "", uid: int | 
         raise ValueError("模型返回的评分不是数字") from e
     for k, v in dims_raw.items():
         dims_raw[k] = round(_clamp(v, 0, 9), 1)
-    total = round(sum(dims_raw.values()) / 4, 1)
+    dims_raw, total = _strict_adjust(dims_raw, strict)
 
     text = " ".join((transcript or "").split())
     words = WORD.findall(text)
@@ -195,18 +207,19 @@ def llm_review(question: dict, transcript: str, band_hint: str = "", uid: int | 
         "bad": bad,
         "text": _plain(total, len(words), len(sents), dims_raw, bad),
         "engine": "llm",
+        "strictness": strict if strict in STRICT_OFFSETS else "standard",
         "rewrite": rewrite,
     }
     return out
 
 
-def review(question: dict, transcript: str, band_hint: str = "", uid: int | None = None) -> dict:
+def review(question: dict, transcript: str, band_hint: str = "", uid: int | None = None, strict: str = "standard") -> dict:
     """先试大模型，失败则回退规则引擎，并在结果里标注原因。"""
     try:
-        return llm_review(question, transcript, band_hint=band_hint, uid=uid)
+        return llm_review(question, transcript, band_hint=band_hint, uid=uid, strict=strict)
     except Exception as e:  # noqa: BLE001
         reason = str(e)[:200]
-        result = heuristic(transcript, question.get("sample") or "")
+        result = heuristic(transcript, question.get("sample") or "", strict=strict)
         result["engine"] = "rule"
         # 本来就没配密钥是正常的本地规则模式，不当成"AI 失败"来报警
         if "未配置模型或密钥" not in reason:
