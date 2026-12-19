@@ -3,6 +3,7 @@ import json
 import sys
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000"
 ok = fail = 0
@@ -136,6 +137,58 @@ _, prb = call("GET", "/api/progress", uid=ub)
 check("乙 的报告是空的", prb.get("reviews") == 0 and prb.get("weak") == [] and prb.get("dims") == [], prb)
 s, _ = call("GET", "/api/progress")
 check("不带用户头 -> 401", s == 401, s)
+
+print("== 成就徽章与练习热力图 ==")
+today = datetime.now().astimezone().date()
+today_s = today.isoformat()
+ach_b = {a["id"]: a for a in (prb.get("achievements") or [])}
+check("空账号有 10 枚徽章且全部未解锁", len(ach_b) == 10 and not any(a["unlocked"] for a in ach_b.values()), [(k, v["unlocked"]) for k, v in ach_b.items()])
+check("徽章字段齐全", all(set(a.keys()) == {"id", "name", "desc", "icon", "progress", "target", "unlocked", "progress_text"} for a in ach_b.values()), list(ach_b.values())[:1])
+hb = prb.get("heatmap") or {}
+hd = hb.get("days") or []
+check("空账号热力图 12 周（周一起始，至少 11 周 77 天）且最后一天是今天", hb.get("weeks") == 12 and len(hd) >= 77 and hd and hd[-1].get("date") == today_s, (hb.get("weeks"), len(hd), hd[-1] if hd else None))
+check("空账号热力图全部 0 级", all(d.get("level") == 0 and d.get("count") == 0 for d in hd), hd[:2])
+check("空账号最长连续打卡 0 天", prb.get("max_streak") == 0, prb.get("max_streak"))
+
+_, pr = call("GET", "/api/progress", uid=ua)
+ach = {a["id"]: a for a in (pr.get("achievements") or [])}
+totals_a = [r1["total"], r2["total"], r3["total"], r1b["total"], 5.5]
+max_a = round(max(totals_a), 1)
+check("甲：初次开口已解锁（5 次复盘）", ach.get("first_review", {}).get("unlocked") is True and ach.get("first_review", {}).get("progress") == 5, ach.get("first_review"))
+check("甲：小试牛刀未解锁（5/10）", ach.get("reviews10", {}).get("unlocked") is False and ach.get("reviews10", {}).get("progress") == 5 and "5 / 10" in ach.get("reviews10", {}).get("progress_text", ""), ach.get("reviews10"))
+check("甲：三关全能已解锁（3/3）", ach.get("all_parts", {}).get("unlocked") is True and ach.get("all_parts", {}).get("progress") == 3, ach.get("all_parts"))
+check("甲：七分时刻与最高分一致", ach.get("high7", {}).get("unlocked") == (max_a >= 7.0) and abs((ach.get("high7", {}).get("progress") or 0) - max_a) < 0.01, (ach.get("high7"), max_a))
+check("甲：达成目标按目标分 7.5 判定", ach.get("target_hit", {}).get("target") == 7.5 and ach.get("target_hit", {}).get("unlocked") == (max_a >= 7.5), (ach.get("target_hit"), max_a))
+check("甲：连续打卡徽章按最长 1 天（今天+很久以前不连）", pr.get("max_streak") == 1 and ach.get("streak3", {}).get("unlocked") is False and ach.get("streak3", {}).get("progress") == 1, (pr.get("max_streak"), ach.get("streak3")))
+check("甲：写下十题 / 句子收藏家 初始为 0", ach.get("answers10", {}).get("progress") == 0 and ach.get("phrases10", {}).get("progress") == 0, (ach.get("answers10"), ach.get("phrases10")))
+ha = (pr.get("heatmap") or {}).get("days") or []
+last = ha[-1] if ha else {}
+check("甲：今天热力图 count=3 reviews=4 level=3", last.get("date") == today_s and last.get("count") == 3 and last.get("reviews") == 4 and last.get("level") == 3, last)
+check("甲：热力图长度与起始日期对齐（周一起始）", bool(ha) and datetime.fromisoformat(ha[0]["date"]).weekday() == 0, ha[0] if ha else None)
+
+# 写一条答案、收藏两句好句后，对应徽章进度跟着涨
+call("PUT", "/api/answers/p1-01%230", {"content": "<p>I usually get up early and read English news every morning.</p>"}, uid=ua)
+call("POST", "/api/phrases", {"text": "I usually get up early and read English news."}, uid=ua)
+call("POST", "/api/phrases", {"text": "It gives my week a bit of structure."}, uid=ua)
+_, pr = call("GET", "/api/progress", uid=ua)
+ach = {a["id"]: a for a in (pr.get("achievements") or [])}
+check("写 1 条答案：answers_count=1，写下十题 1/10", pr.get("answers_count") == 1 and ach.get("answers10", {}).get("progress") == 1 and ach.get("answers10", {}).get("unlocked") is False, (pr.get("answers_count"), ach.get("answers10")))
+check("收藏 2 句：phrases_count=2，句子收藏家 2/10", pr.get("phrases_count") == 2 and ach.get("phrases10", {}).get("progress") == 2 and ach.get("phrases10", {}).get("unlocked") is False, (pr.get("phrases_count"), ach.get("phrases10")))
+
+# 连续三天打卡（用备份恢复带历史日期的记录）
+_, c = call("POST", "/api/users", {"name": "连续丙"})
+uc = c["user"]["id"]
+reps = []
+for i, (qid, total) in enumerate([("p1-01#0", 6.0), ("p1-02#0", 6.2), ("p1-03#0", 6.4)]):
+    d = today - timedelta(days=2 - i)
+    reps.append({"question_id": qid, "transcript": "A short answer for the streak test.", "total": total, "created_at": f"{d.isoformat()}T10:00:00"})
+s, _ = call("POST", "/api/restore", {"answers": {}, "reports": reps, "favorites": [], "phrases": []}, uid=uc)
+_, prc = call("GET", "/api/progress", uid=uc)
+achc = {a["id"]: a for a in (prc.get("achievements") or [])}
+hc = (prc.get("heatmap") or {}).get("days") or []
+last3 = hc[-3:]
+check("连续 3 天：max_streak=3，三日不辍解锁、一周坚持未解锁", prc.get("max_streak") == 3 and achc.get("streak3", {}).get("unlocked") is True and achc.get("streak7", {}).get("unlocked") is False, (prc.get("max_streak"), achc.get("streak3"), achc.get("streak7")))
+check("连续 3 天：热力图最近三天各 1 题 1 级", len(last3) == 3 and all(d.get("count") == 1 and d.get("level") == 1 for d in last3), last3)
 
 print(f"结果：{ok} 通过 / {fail} 失败")
 if fail:

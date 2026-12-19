@@ -11,7 +11,7 @@ import re
 import sqlite3
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
@@ -856,6 +856,8 @@ def progress(uid: int, target_band: float | None = None) -> dict:
             "SELECT id, question_id, total, payload, created_at FROM reports WHERE user_id=? ORDER BY id",
             (uid,),
         ).fetchall()
+        answers_count = int(con.execute("SELECT COUNT(*) c FROM answers WHERE user_id=?", (uid,)).fetchone()["c"])
+        phrases_count = int(con.execute("SELECT COUNT(*) c FROM phrases WHERE user_id=?", (uid,)).fetchone()["c"])
     finally:
         con.close()
     totals: list[float] = []
@@ -931,6 +933,68 @@ def progress(uid: int, target_band: float | None = None) -> dict:
         "part": w["part"],
         "gap": round(max(0.0, cutoff - w["total"]), 1),
     } for w in weak[:10]]
+
+    # 最长连续打卡（徽章用；与当前 streak 不同，断签后历史最长仍保留）
+    max_streak = 0
+    run = 0
+    prev_day = None
+    for ds in sorted({(r["created_at"] or "")[:10] for r in rows if r["created_at"]}):
+        try:
+            day = date.fromisoformat(ds)
+        except ValueError:
+            continue
+        run = run + 1 if (prev_day is not None and (day - prev_day).days == 1) else 1
+        max_streak = max(max_streak, run)
+        prev_day = day
+
+    # 最近 12 周练习热力图（周一起始、按天去重已练题数分 0–4 级）
+    today = datetime.now().astimezone().date()
+    start = today - timedelta(days=today.weekday() + 7 * 11)
+    day_map: dict[str, dict] = {}
+    for r in rows:
+        ds = (r["created_at"] or "")[:10]
+        if not ds:
+            continue
+        info = day_map.setdefault(ds, {"qids": set(), "reviews": 0})
+        if r["question_id"]:
+            info["qids"].add(r["question_id"])
+        info["reviews"] += 1
+    heat_days = []
+    for i in range((today - start).days + 1):
+        ds = (start + timedelta(days=i)).isoformat()
+        info = day_map.get(ds, {"qids": set(), "reviews": 0})
+        cnt = len(info["qids"])
+        level = 0 if cnt <= 0 else (1 if cnt == 1 else (2 if cnt == 2 else (3 if cnt <= 4 else 4)))
+        heat_days.append({"date": ds, "count": cnt, "reviews": info["reviews"], "level": level})
+    heatmap = {"start": start.isoformat(), "today": today.isoformat(), "weeks": 12, "days": heat_days}
+
+    # 成就徽章（一次性解锁条件由历史数据推导；连续类用历史最长连续天数）
+    max_total = max(totals) if totals else 0.0
+    parts_done = sum(1 for p in (1, 2, 3) if by_part[p])
+    specs = [
+        ("first_review", "初次开口", "完成第 1 次口语复盘", "🎤", len(totals), 1, "次复盘"),
+        ("reviews10", "小试牛刀", "累计完成 10 次复盘", "📝", len(totals), 10, "次复盘"),
+        ("reviews50", "口语达人", "累计完成 50 次复盘", "🏅", len(totals), 50, "次复盘"),
+        ("streak3", "三日不辍", "最长连续打卡 3 天", "🔥", max_streak, 3, "天"),
+        ("streak7", "一周坚持", "最长连续打卡 7 天", "🌟", max_streak, 7, "天"),
+        ("high7", "七分时刻", "单次复盘拿到 7.0 分", "🎯", round(max_total, 1), 7.0, "分"),
+        ("target_hit", "达成目标", f"单次复盘达到目标分 {cutoff:.1f}", "🏆", round(max_total, 1), cutoff, "分"),
+        ("all_parts", "三关全能", "Part 1 / 2 / 3 都有复盘记录", "🧭", parts_done, 3, "个部分"),
+        ("answers10", "写下十题", "写下 10 道题的答案", "✍️", answers_count, 10, "题"),
+        ("phrases10", "句子收藏家", "我的表达本收藏 10 句好句", "📒", phrases_count, 10, "句"),
+    ]
+    achievements = []
+    for aid, name, desc, icon, pr, tg, unit in specs:
+        unlocked = float(pr) >= float(tg) - 1e-9
+        if unit == "分":
+            text = f"{float(pr):.1f} / {float(tg):.1f} 分"
+        else:
+            text = f"{int(min(pr, tg))} / {int(tg)} {unit}"
+        achievements.append({
+            "id": aid, "name": name, "desc": desc, "icon": icon,
+            "progress": pr, "target": tg, "unlocked": unlocked, "progress_text": text,
+        })
+
     return {
         "reviews": len(rows),
         "graded": len(totals),
@@ -944,6 +1008,11 @@ def progress(uid: int, target_band: float | None = None) -> dict:
         "weak": weak_out,
         "weak_cutoff": cutoff,
         "practiced": len(latest),
+        "max_streak": max_streak,
+        "heatmap": heatmap,
+        "achievements": achievements,
+        "answers_count": answers_count,
+        "phrases_count": phrases_count,
     }
 
 
