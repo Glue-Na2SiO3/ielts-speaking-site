@@ -10,7 +10,7 @@
 [![SQLite](https://img.shields.io/badge/SQLite-Local-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![Vanilla JS](https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?logo=javascript&logoColor=black)](#-技术架构)
 [![Local First](https://img.shields.io/badge/Local--First-Offline%20Ready-7C8A66)](#-隐私与安全)
-[![Tests](https://img.shields.io/badge/Tests-615%20passed-brightgreen)](#-测试与质量保障)
+[![Tests](https://img.shields.io/badge/Tests-668%20passed-brightgreen)](#-测试与质量保障)
 [![Version](https://img.shields.io/badge/Version-v3.16.0-B4795C)]()
 
 [✨ 功能亮点](#-功能亮点) · [🚀 快速开始](#-快速开始) · [🏗️ 技术架构](#-技术架构) · [📖 接口与数据表](#-接口说明) · [🧪 测试](#-测试与质量保障) · [🗺️ 后续计划](#-优化清单与路线图)
@@ -248,6 +248,8 @@ python -m venv .venv
 .\.venv\Scripts\python.exe tools\pack.py
 ```
 
+> **打包会带什么？**（v3.18 校验）自动排除**整个 `data/`**（`app.db`、备份、录音、138MB 本地 whisper 模型、日志）、`.env`、`.venv`、测试与开发脚本（`tools/test_*`、`run_tests.py`、`test_fuzz.py`、`monkey_ui.js`、`*.mjs`、`seed_core.json` 等）、`__pycache__`、`*.log` / `*.zip`；发布包实测 **33 个文件 / 2.6MB**（原始 10.1MB，修复前误含本地模型和备份约 128MB）。解压后双击 `启动网站.bat`，首次启动会自动创建 `data/` 并初始化数据库；可用 `tools\run_tests.py tools\test_pack.py` 校验打包清单。
+
 ---
 
 ## 🏗️ 技术架构
@@ -349,7 +351,7 @@ speaking-site/
 .\.venv\Scripts\python.exe tools\run_tests.py tools\test_iter5.py
 ```
 
-最近一次运行：**29 个脚本 · 615 项检查 · 全部通过** ✅
+最近一次运行：**30 个脚本 · 668 项检查 · 全部通过** ✅
 
 | 脚本 | 覆盖内容 | 检查数 |
 | --- | --- | ---: |
@@ -382,6 +384,7 @@ speaking-site/
 | `test_iter17.py` | 静态资源缓存策略：入口页与无 `?v=` 资源 `no-cache`、带 `?v=` 的 `app.js / styles.css / extras.js / data.js` 一年 `immutable` + ETag、`If-None-Match` 304、接口 `no-store`、安全头、GZip 正常 | 20 |
 | `test_iter18.py` | 清空我的练习记录 `DELETE /api/practice-data`：401、清除计数（答案 / 复盘 / 收藏 / 表达本 / 模考）、清空后 state / progress / mocks / phrases / 导出答案均为空、保留 profile 设置 / 自建题库 / AI 配置、用户列表仍在、不影响其他用户、重复清空计数为 0、清空前备份可恢复、清空后注销正常 | 21 |
 | `test_iter19.py` | 历史复盘补存考官追问 `PUT /api/reports/{id}/followups`：清洗（空白规整、截断 300/160/40、engine 归类、跳过空英文、最多 10 条）、覆盖与清空、历史详情持久化且不破坏 total/dims/issues、备份包含、他人复盘 404、不存在 404、401、非数组 422、按用户隔离 | 20 |
+| `test_pack.py` | 打包发布校验：`keep()` 排除整个 `data/`（app.db / models / backups / audio）、`.env`、`.venv`、测试与开发脚本、日志 / 缓存 / zip；保留必需运行文件；临时打 zip 校验 CRC、目录前缀、无隐私数据、必需文件齐全、体积 < 30MB（实测 33 个文件 / 2.6MB） | 53 |
 
 **浏览器随机操作巡检（`tools/monkey_ui.js`）**：把文件注入站点页面后 `await __monkeyRun(1000)`，每轮随机执行 34 类动作并检查弹层泄漏、横向滚动、异常文本、核心 DOM、view 与偏好不变量；v3.17 扩展后覆盖 v3.2–v3.16 新功能（设置严格度/复盘模式/自动朗读保存、abort 无关的完整复盘流程 + 考官追问 + 轻练习/完整切换 + PDF 导出（桩 window.open）、话题标记、草稿保存与恢复、录音裁剪、精听逐句高亮连播、无障碍焦点 / Tab 循环 / Esc）。本轮在临时 8769 服务跑满 **1050 轮：0 问题**（34 类动作全部命中，0 控制台错误，`a11y 32 / draftFlow 15 / marks 45 / reportFlow 35 / settingsSave 23 / trimFlow 16 / intensiveFlow 38`）。
 此外，关键前端交互已通过浏览器端到端验证：离线同步/旧缓存不复活、粘贴白名单防 XSS、编辑删空即清空、搜索防抖与中文输入法、位置记忆、随机不重复、提示音、快捷键、复盘导出、历史回看与录音回放、统计与 7 天趋势、收藏、模型密钥显示隐藏与校验、口令输入、离线弹窗关闭。
@@ -496,6 +499,7 @@ speaking-site/
 - [x] v3.6 录音草稿本机缓存：IndexedDB 自动保存录音 / 转写 / 语音指标，刷新或关闭后可「恢复草稿 / 丢弃」，7 天过期、按用户隔离、生成复盘或重录后清理，恢复后录音重新保存到服务端
 - [x] v3.7 AI 考官追问：`POST /api/followup`（大模型优先，离线模板回退：Part 1/2/3 模板 + 回答关键词 + 不重复追问）；复盘页追问区块（打字机动画、中文翻译、答题提示、换一个追问、朗读追问、写入 Markdown）；新增 `test_iter14.py`（35 项）
 - [x] v3.8 话题标记：薄弱话题 / 当季新题 / 保留题标记（题目面板一键切换 + 题季下拉），状态下拉新增三类筛选与数量，话题列表显示 ⚠ / 🆕 / 📚 图标；`profile.topic_marks` 服务端校验 / 隔离 / 备份恢复；新增 `test_iter15.py`（20 项）
+- [x] v3.18 打包发布校验：`pack.py` 排除整个 `data/`（模型 / 备份 / 录音 / 数据库）、补充排除开发脚本（`build_bank.mjs / samples.mjs / p2_samples.mjs / seed_core.json / test_pack.py`），临时输出路径 `MANSHUO_PACK_OUT`；实际打出干净发布包 33 文件 / 2.6MB；新增 `test_pack.py`（53 项）
 - [x] v3.17 浏览器随机操作巡检（新版动作）：新增 `tools/monkey_ui.js`（34 类动作、每轮不变量、假语音合成加速朗读），覆盖严格度 / 复盘模式 / 自动朗读、完整复盘 + 考官追问 + 轻练习切换 + PDF 桩、话题标记、草稿保存恢复、录音裁剪、精听高亮连播、无障碍焦点；临时 8769 跑 1050 轮 0 问题（0 控制台错误）
 - [x] v3.16 首屏性能与加载体验：首屏静态骨架屏 + 连接中骨架屏、`data.js / extras.js` preload、`<noscript>` 提示；`boot()` 并行拉取 AI 配置 / 个人设置 / 自建题库（`Promise.all`）并记录 `window.__bootMs`；390px 骨架屏 0 溢出
 - [x] v3.15 无障碍与键盘导航复查：弹层 `role=dialog` / `aria-modal` / `aria-label`、关闭按钮 `aria-label="关闭"`、toast `role=status aria-live=polite`；焦点移入 / 关闭还原 / 焦点约束 / Tab 循环；390px 触控目标尺寸（按钮 36px、菜单 46px、关闭 38px）与 `prefers-contrast: more` 焦点轮廓
