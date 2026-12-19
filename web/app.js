@@ -3085,8 +3085,9 @@ function closePractice() {
   const p = practiceState;
   const ta = document.getElementById('saidText');
   if (p && p.stage === 'collect' && ta && ta.value.trim()) {
-    if (!window.confirm('这段还没生成复盘，关掉就没了。确定关掉？')) return;
+    if (!window.confirm('这段还没生成复盘。关掉后草稿会留在本机，下次练这题可以恢复。确定关掉？')) return;
   }
+  if (p && p.stage === 'collect') { try { clearTimeout(draftTimer); } catch (e) {} saveDraftNow(p); }
   clearInterval(timerId);
   stopSpeak(true);
   stopRecording(true);
@@ -3118,6 +3119,143 @@ function bindP2Notes(p) {
   });
 }
 
+/* ---------------- 录音 / 转写草稿本机缓存（IndexedDB，v3.6）：刷新或关掉后能接着写 ---------------- */
+const DRAFT_DB = 'manshuo_drafts_v1';
+const DRAFT_STORE = 'drafts';
+const DRAFT_TTL = 7 * 24 * 3600 * 1000;      // 7 天过期
+const DRAFT_MAX_BLOB = 8 * 1024 * 1024;       // 音频超过 8MB 只缓存文字
+function draftKeyFor(p) { return (UID || 'local') + '::' + answerKey(p.topic.id, p.qi); }
+function draftIdb() {
+  return new Promise((res, rej) => {
+    if (!('indexedDB' in window)) { rej(new Error('no-idb')); return; }
+    let r;
+    try { r = indexedDB.open(DRAFT_DB, 1); } catch (e) { rej(e); return; }
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      if (!db.objectStoreNames.contains(DRAFT_STORE)) db.createObjectStore(DRAFT_STORE, { keyPath: 'key' });
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error || new Error('idb'));
+    r.onblocked = () => rej(new Error('idb-blocked'));
+  });
+}
+function draftPut(key, val) {
+  return draftIdb().then(db => new Promise((res, rej) => {
+    const tx = db.transaction(DRAFT_STORE, 'readwrite');
+    tx.objectStore(DRAFT_STORE).put(Object.assign({}, val, { key, savedAt: Date.now() }));
+    tx.oncomplete = () => { try { db.close(); } catch (e) {} res(true); };
+    tx.onerror = () => { try { db.close(); } catch (e) {} rej(tx.error); };
+    tx.onabort = () => { try { db.close(); } catch (e) {} rej(tx.error); };
+  }));
+}
+function draftGet(key) {
+  return draftIdb().then(db => new Promise((res, rej) => {
+    const tx = db.transaction(DRAFT_STORE, 'readonly');
+    const rq = tx.objectStore(DRAFT_STORE).get(key);
+    rq.onsuccess = () => { try { db.close(); } catch (e) {} res(rq.result || null); };
+    rq.onerror = () => { try { db.close(); } catch (e) {} rej(rq.error); };
+  }));
+}
+function draftDel(key) {
+  return draftIdb().then(db => new Promise((res) => {
+    const tx = db.transaction(DRAFT_STORE, 'readwrite');
+    tx.objectStore(DRAFT_STORE).delete(key);
+    tx.oncomplete = () => { try { db.close(); } catch (e) {} res(true); };
+    tx.onerror = () => { try { db.close(); } catch (e) {} res(false); };
+  })).catch(() => false);
+}
+function fmtClock(ts) {
+  try { return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false }); } catch (e) { return ''; }
+}
+function draftStatusText(ts) {
+  const el = document.getElementById('draftStatus');
+  if (el) el.textContent = ts ? '草稿已自动保存 ' + fmtClock(ts) + ' · 刷新或关掉后可恢复' : '';
+}
+function saveDraftNow(p) {
+  if (!p || !p.topic) return Promise.resolve(false);
+  const ta = document.getElementById('saidText');
+  const transcript = ta ? ta.value : (p.transcript || '');
+  const hasText = !!(transcript && transcript.trim());
+  if (!p.audioBlob && !hasText) return Promise.resolve(false);
+  const blobOk = p.audioBlob && p.audioBlob.size <= DRAFT_MAX_BLOB ? p.audioBlob : null;
+  const val = {
+    uid: UID || '',
+    qid: answerKey(p.topic.id, p.qi),
+    transcript: String(transcript || '').slice(0, 8000),
+    speech: p.speech || null,
+    blob: blobOk,
+    blobSeconds: Number(p.audioDuration) > 0 ? Number(p.audioDuration) : 0,
+    blobSize: p.audioBlob ? p.audioBlob.size : 0,
+    blobSkipped: !!(p.audioBlob && !blobOk),
+  };
+  return draftPut(draftKeyFor(p), val).then(() => {
+    p.draftSavedAt = Date.now();
+    draftStatusText(p.draftSavedAt);
+    return true;
+  }).catch(() => false);
+}
+let draftTimer = 0;
+function scheduleDraftSave(p) {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => { if (practiceState === p && p.stage === 'collect') saveDraftNow(p); }, 650);
+}
+function clearDraft(p) {
+  if (!p || !p.topic) return;
+  try { clearTimeout(draftTimer); } catch (e) {}
+  draftDel(draftKeyFor(p));
+}
+async function findDraft(p) {
+  if (!p || !p.topic) return null;
+  try {
+    const d = await draftGet(draftKeyFor(p));
+    if (!d) return null;
+    if (!d.savedAt || Date.now() - d.savedAt > DRAFT_TTL) { await draftDel(draftKeyFor(p)); return null; }
+    if (d.uid && UID && String(d.uid) !== String(UID)) return null;
+    return d;
+  } catch (e) { return null; }
+}
+function applyDraft(p, d) {
+  if (!d || practiceState !== p) return;
+  p.transcript = d.transcript || '';
+  p.speech = d.speech || null;
+  p.audioBlob = d.blob || null;
+  p.blobSkipped = !!d.blobSkipped;
+  p.draftBytes = d.blob ? d.blob.size : 0;
+  p.uploaded = false; p.recordingId = null; p.audioDuration = 0; p.durProbing = false;
+  p.trimSourceBlob = null; p.trimmed = false; p.trimStart = 0; p.trimEnd = 0; p.playRate = 1;
+  p.uploadSeq = (p.uploadSeq || 0) + 1;
+  if (p.audioUrl) { try { URL.revokeObjectURL(p.audioUrl); } catch (e) {} }
+  p.audioUrl = '';
+  p.draftRestored = true;
+  p.stage = 'collect';
+  renderPracticeModal();
+  toast(d.blob ? '已恢复上次的录音和文字草稿' : (p.transcript ? '已恢复上次的文字草稿' : '已恢复上次草稿'));
+}
+async function showDraftBanner(p) {
+  const d = await findDraft(p);
+  if (!d || practiceState !== p || p.stage !== 'ready') return;
+  p.pendingDraft = d;
+  const box = document.getElementById('draftBanner');
+  if (!box) return;
+  const parts = [];
+  if (d.blob) parts.push('录音 ' + (d.blobSeconds ? Math.round(d.blobSeconds) + ' 秒' : '已缓存'));
+  else if (d.blobSkipped) parts.push('录音超过 8MB 未缓存');
+  if (d.transcript && d.transcript.trim()) parts.push(d.transcript.trim().split(/\s+/).length + ' 词文字');
+  parts.push('保存于 ' + fmtClock(d.savedAt));
+  box.innerHTML = `<span class="draft-ic">📝</span><div class="draft-txt"><b>发现上次没做完的草稿</b><small>${esc(parts.filter(Boolean).join(' · '))}</small></div><div class="draft-acts"><button class="btn primary mini" id="draftResumeBtn" type="button">恢复草稿</button><button class="btn ghost mini" id="draftDropBtn" type="button">丢弃</button></div>`;
+  box.style.display = 'flex';
+  const rb = document.getElementById('draftResumeBtn');
+  const db = document.getElementById('draftDropBtn');
+  if (rb) rb.onclick = () => { if (practiceState === p) applyDraft(p, d); };
+  if (db) db.onclick = async () => {
+    await draftDel(draftKeyFor(p));
+    p.pendingDraft = null;
+    box.style.display = 'none';
+    box.innerHTML = '';
+    toast('已丢弃上次草稿');
+  };
+}
+
 function renderPracticeModal() {
   const p = practiceState;
   if (!p) return;
@@ -3142,6 +3280,7 @@ function renderPracticeModal() {
         <p class="practice-q">${esc(p.q.zh)}</p>
         <p class="practice-en">${esc(p.q.en)}</p>
         <div class="hint-line">建议先默读一遍，${p.p2 ? '准备 1 分钟，陈述 2 分钟' : '准备 15 秒，作答 45 秒'}；录音只存在本机。</div>
+        <div id="draftBanner" class="draft-banner" style="display:none"></div>
         ${p.p2 ? `<details class="p2-prep" ${p2NoteGet(p.topic.id, p.qi) ? 'open' : ''}>
           <summary>📝 先写关键词提纲（草稿纸 · 不评分，只存在本机）</summary>
           <textarea id="p2Notes" spellcheck="false" maxlength="1500" placeholder="只写关键词：When · who · what happened · how I felt…">${esc(p2NoteGet(p.topic.id, p.qi))}</textarea>
@@ -3163,6 +3302,7 @@ function renderPracticeModal() {
       p.stage = 'collect';
       renderPracticeModal();
     };
+    showDraftBanner(p);
     return;
   }
 
@@ -3242,6 +3382,7 @@ function renderPracticeModal() {
         })() : ''}
         <textarea id="saidText" placeholder="Type what you said..." style="width:100%;min-height:150px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);padding:12px 14px;font-family:Georgia,serif;font-size:14px;line-height:1.9;outline:none;resize:vertical"></textarea>
         <div class="hint-line" id="asrHint" style="margin-top:8px">${p.audioBlob ? '录音已就绪' : (p.micFailed ? '麦克风没开，这次手写也可以' : '本次没有录音，可直接输入')}</div>
+        <div class="hint-line draft-status" id="draftStatus">${p.draftSavedAt ? '草稿已自动保存 ' + fmtClock(p.draftSavedAt) + ' · 刷新或关掉后可恢复' : ''}</div>
         <div class="rec-row">
           <button class="btn primary" id="reportBtn">生成复盘</button>
           <button class="btn ghost" id="rerecordBtn">重录一遍</button>
@@ -3249,11 +3390,17 @@ function renderPracticeModal() {
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
-    $('#backBtn').onclick = () => { resetAttempt(p); p.stage = 'ready'; renderPracticeModal(); };
-    $('#rerecordBtn').onclick = () => { resetAttempt(p); p.stage = 'ready'; renderPracticeModal(); };
+    $('#backBtn').onclick = () => { clearDraft(p); resetAttempt(p); p.stage = 'ready'; renderPracticeModal(); };
+    $('#rerecordBtn').onclick = () => { clearDraft(p); resetAttempt(p); p.stage = 'ready'; renderPracticeModal(); };
 
     const ta = $('#saidText');
     if (p.transcript) ta.value = p.transcript;
+    ta.addEventListener('input', () => { p.transcript = ta.value; scheduleDraftSave(p); });
+    if (p.blobSkipped) {
+      const hint0 = document.getElementById('asrHint');
+      if (hint0) hint0.textContent = '上次录音超过 8MB 没有缓存，已恢复文字；可以重录一遍';
+    }
+    if (p.audioBlob || (p.transcript && p.transcript.trim())) saveDraftNow(p);
     const au = $('#saidAudio');
     if (au && p.audioBlob && !au.src) {
       if (!p.audioUrl) p.audioUrl = URL.createObjectURL(p.audioBlob);
@@ -3404,6 +3551,8 @@ function renderPracticeModal() {
       }
       /* 评分期间用户可能已经关掉浮层，不再继续更新界面 */
       if (practiceState !== p) return;
+      clearDraft(p);   // 已生成复盘：清掉本机草稿
+      p.draftSavedAt = 0;
       const hk = answerKey(p.topic.id, p.qi);
       (HIST[hk] = HIST[hk] || []).unshift({
         id: p.report.id,
@@ -4089,7 +4238,7 @@ async function runAsr(p) {
     if (practiceState !== p) return;
     p.recordingId = r.recording_id || null;
     p.transcript = r.transcript || '';
-    p.speech = r.speech || null;
+    p.speech = r.speech || p.speech || null;
     const ta = document.getElementById('saidText');
     /* 识别期间用户已经手动打字的话，不覆盖他的输入 */
     if (ta && p.transcript && (!ta.value.trim() || ta.value.trim() === taBefore)) ta.value = p.transcript;
@@ -4100,6 +4249,7 @@ async function runAsr(p) {
         ? '✓ 已自动转写' + extra + '，改掉个别错词就能复盘'
         : (r.asr && r.asr.enabled ? '转写失败，请手动补充：' + ((r.asr && r.asr.error) || '') : '录音已存档；未开启语音转写，请手动输入');
     }
+    if (practiceState === p && p.stage === 'collect') saveDraftNow(p);
   } catch (e) {
     if ((p.uploadSeq || 0) !== seq) return;
     p.uploaded = true;

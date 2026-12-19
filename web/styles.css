@@ -1592,3 +1592,13 @@ button:not(:disabled):active{transform:translateY(1px);}
 .trim-meta{font-size:11.5px;color:var(--ink-3);line-height:1.6;margin:2px 0 6px;}
 .trim-box .rec-row{margin-top:4px;}
 @media (max-width:560px){.trim-grid{grid-template-columns:1fr;gap:6px;}}
+
+/* ---------- v3.6 录音草稿本机缓存 ---------- */
+.draft-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;margin:10px 0 4px;border:1px dashed var(--accent);border-radius:12px;background:var(--panel-2);animation:diagIn .25s ease both;}
+.draft-ic{font-size:18px;line-height:1;}
+.draft-txt{flex:1;min-width:160px;display:flex;flex-direction:column;gap:2px;}
+.draft-txt b{font-size:13px;color:var(--ink);}
+.draft-txt small{font-size:11.5px;color:var(--ink-3);line-height:1.5;}
+.draft-acts{display:flex;gap:6px;flex-wrap:wrap;}
+.draft-status{min-height:18px;margin-top:4px !important;color:var(--ink-3);font-size:11.5px;}
+@media (prefers-reduced-motion:reduce){.draft-banner{animation:none !important;}}
