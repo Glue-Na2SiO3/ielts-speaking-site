@@ -1011,6 +1011,7 @@ function renderPracticeView() {
 
   /* --- 左：目录 --- */
   const left = el('div', 'panel');
+  left.id = 'topicPanel';
   const qTotal = isP2 ? list.length : list.reduce((n, t) => n + t.qs.length, 0);
   left.appendChild(el('div', 'panel-head',
     `<span class="panel-title">${isP2 ? '话题卡片' : '主题目录'}</span>
@@ -1096,6 +1097,7 @@ function renderPracticeView() {
 
   /* --- 右：答题面板 --- */
   const right = el('div', 'panel');
+  right.id = 'answerPanel';
   const topic = list[st.topic] || list[0];
 
   if (isP2) {
@@ -2932,114 +2934,297 @@ document.addEventListener('change', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closePractice();
-  if (e.key === 'Escape' && document.getElementById('onboardOverlay')?.classList.contains('show')) closeOnboarding();
+  if (e.key === 'Escape') {
+    if (onboardShown()) { closeOnboarding(); return; }
+    closePractice();
+  }
 });
 
-/* ---------------- 新手引导（一步一步） ---------------- */
+/* ---------------- 新手引导（聚光灯分步导览） ----------------
+   每一步用一个动态画框框住页面上对应的区域，卡片跟着框出现在旁边；
+   窄屏时卡片变成底部抽屉，画框仍然框住目标。 */
 const ONBOARD_STEPS = [
   {
     icon: '🎙️', title: '欢迎来到「慢慢说」',
-    desc: '这是一个装在你电脑上的雅思口语练习站：按真实考试节奏开口说、录音转写、复盘打分，还能看到自己的学习进度。',
+    desc: '一个装在自己电脑上的雅思口语练习站：按考试节奏开口说、自动转写、复盘打分。',
     tips: [
-      '题库已内置 <b>45 个类型 · 500+ 主题 · 11,000+ 道口语题</b>（Part 1 / 2 / 3）',
-      '所有答案、录音和 API Key 都只存在你的电脑里，不上传云端',
-      '跟着接下来 5 步走一遍，2 分钟就能学会；之后随时可在「我的设置 → 新手引导」重看',
+      '题库已内置 <b>45 个类型 · 538 主题 · 11,469 道</b>口语题',
+      '答案、录音和密钥都只存在这台电脑里',
     ],
+    target: '.brand', place: 'right', pad: 12,
   },
   {
-    icon: '📚', title: '第 1 步 · 选一个话题',
-    desc: '在左侧目录选择 Part 1 / Part 2 / Part 3 和你想练的话题。右侧会显示题目、答题逻辑和参考范文。',
+    icon: '📚', title: '左边：选 Part 和话题',
+    desc: '这里切换 Part 1 / 2 / 3、按类型筛选题库，再点一个话题开始练。',
     tips: [
-      '上方下拉框可以按 <b>类型</b> 筛选（如饮食、旅行、科技、教育…）或只看「未练习 / 已收藏」',
-      '搜索框可以搜话题、题目，甚至搜你写过的答案内容',
-      '不知道练什么就点「随机一题」；点「☆ 收藏」把重点题标起来',
+      '<b>类型下拉框</b>：饮食、旅行、科技、教育… 还能只看「未练习 / 已收藏」',
+      '搜索框可以搜话题、题目，甚至搜你写过的答案',
+      '不知道练什么，点右上角 <b>随机一题</b>',
     ],
+    target: '#topicPanel', place: 'right', pad: 8,
   },
   {
-    icon: '🎤', title: '第 2 步 · 像考试一样开口说',
-    desc: '点右侧「开始练习」：先进入准备时间，再自动开始计时录音；时间到会自动停下。',
+    icon: '📖', title: '右边：题目、范文和答题逻辑',
+    desc: '选中的话题会显示在这块：中英文题目、答题逻辑和参考范文。',
     tips: [
-      'Part 1 / 3：准备 15 秒，作答 45 秒；Part 2：准备 60 秒，作答 120 秒',
-      '准备好了可以点「准备好了，现在开始」提前进入作答',
-      '不想录音？点「跳过录音，直接复盘」，把你说的写下来也能评分',
-      '小技巧：倒计时最后 5 秒和结束会有提示音；练习窗口里按 <b>空格 / 回车</b> 可快捷开始或结束',
+      '点 <b>编辑答案</b> 写下自己的回答，会自动保存',
+      '点 <b>听示范</b> 听范文；点 <b>☆ 收藏</b> 标重点题',
+      '没有范文的题也能练：写下回答，或直接开口说',
     ],
+    target: '#answerPanel', place: 'left', pad: 8,
   },
   {
-    icon: '📝', title: '第 3 步 · 生成复盘，看看怎么改',
-    desc: '说完之后检查语音转写（或自己打字），点「生成复盘」查看 9 分制总分、四项分数、亮点和改进建议。',
+    icon: '🎤', title: '点「开始练习」，像考试一样开口说',
+    desc: '点这里进入计时：先准备，再开口说，时间到自动结束；不想录音也能直接复盘。',
     tips: [
-      '没配 AI 也能用：默认用本地规则评分；在「模型与密钥」里填自己的 Key 可切换成 AI 点评',
-      '点「存为我的答案」把这次说的存下来；平时点「编辑答案」可直接修改，答案会自动保存',
-      '报告底部的历史分数可以点击回看，还能回听当时录音、导出复盘 .txt',
+      'Part 1/3：准备 15 秒 · 作答 45 秒；Part 2：准备 60 秒 · 作答 120 秒',
+      '练习窗口里按 <b>空格 / 回车</b> 快捷开始或结束',
+      '练完点 <b>生成复盘</b>，看 9 分制总分、四项分数和改进建议',
     ],
+    target: '#practiceBtn', place: 'bottom', pad: 12,
   },
   {
-    icon: '📈', title: '第 4 步 · 打卡、设置与更多',
-    desc: '顶部会记录你的今日目标、连续打卡、平均分和最近 7 天练习趋势，每天练一点就看得到进步。',
+    icon: '📈', title: '顶部：今日目标、打卡和 7 天趋势',
+    desc: '每天练了几题、连续打卡几天、平均多少分，这里都会自动统计。',
     tips: [
-      '左下角「我的设置」：填写考试日期、目标分、每日目标，也可以关闭提示音或重新看这份引导',
-      '左下角「模型与密钥」：可选接入 DeepSeek / 豆包 / 通义 / OpenAI（不接也能用）',
-      '左下角「我的题库」：可导入自己的 JSON 题目；「我的设置」里还能导出备份（含完整复盘和收藏）',
+      '在「我的设置」里填考试日期、目标分和每日目标',
+      '最近 7 天的练习量会画成柱状图，进步看得见',
     ],
+    target: '#stats', place: 'bottom', pad: 8,
   },
   {
-    icon: '🚀', title: '准备好了吗？',
-    desc: '现在可以开始你的第一道题了！别怕说错，先开口说满 30 秒，再根据复盘改一句，就是进步。',
+    icon: '⚙️', title: '左下角：设置、密钥与我的题库',
+    desc: '先填好考试日期和每日目标，就可以开始第一题了。别怕说错，先开口说满 30 秒！',
+    titleNarrow: '右上角「☰ 菜单」：设置、密钥与题库',
+    descNarrow: '先点「☰ 菜单」填好考试日期和每日目标，就可以开始第一题了。别怕说错，先开口说满 30 秒！',
     tips: [
-      '建议先把「我的设置」里的考试日期和每日目标填好',
-      '每天 3 道题，坚持一周就能看到连续打卡和分数的变化',
-      '想再看这份引导：左下角「我的设置」→「新手引导」',
+      '<b>我的设置</b>：考试日期、目标分、每日目标、提示音、重看引导',
+      '<b>模型与密钥</b>：可接 DeepSeek 等 AI 点评（不接也能用本地评分）',
+      '<b>我的题库</b>：导入自己的题；窄屏请点右上角「☰ 菜单」',
     ],
+    target: ['.side-foot', '#topMenu'], place: 'right', pad: 10,
   },
 ];
+const ONBOARD_LAST = ONBOARD_STEPS.length - 1;
 let onboardStep = 0;
+let onboardRaf = 0;
+let onboardNarrow = null;
 function onboardKey() { return scopedKey('manshuo.onboard.v1'); }
+function onboardShown() {
+  return !!document.getElementById('onboardOverlay')?.classList.contains('show');
+}
+function onboardEls() {
+  return {
+    overlay: document.getElementById('onboardOverlay'),
+    spot: document.getElementById('onboardSpot'),
+    card: document.getElementById('onboardCard'),
+  };
+}
+function onboardRect(target) {
+  const list = Array.isArray(target) ? target : [target];
+  for (const sel of list) {
+    const el = document.querySelector(sel);
+    if (!el) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 2 && r.height > 2) return { el, r };
+  }
+  return null;
+}
+/* 目标不在视野里时先把页面滚到合适位置（窄屏把目标留在卡片上方） */
+function prepareOnboardView() {
+  const { card } = onboardEls();
+  const step = ONBOARD_STEPS[onboardStep];
+  const sheet = window.innerWidth <= 760;
+  card?.classList.toggle('sheet', sheet);
+  const found = step.target ? onboardRect(step.target) : null;
+  if (!found) return;
+  const r = found.r, vh = window.innerHeight;
+  const bottomLimit = sheet ? vh - Math.min(card?.offsetHeight || 0, vh * 0.52) - 24 : vh - 16;
+  if (r.top >= 12 && r.bottom <= bottomLimit) return;
+  const wantTop = sheet ? 64 : Math.max(12, (vh - Math.min(r.height, vh - 24)) / 2);
+  window.scrollTo({ top: Math.max(0, window.scrollY + r.top - wantTop), behavior: 'auto' });
+}
+function scheduleOnboardPos() {
+  if (onboardRaf) return;
+  onboardRaf = requestAnimationFrame(() => {
+    onboardRaf = 0;
+    if (!onboardShown()) return;
+    /* 跨过窄屏断点时刷新文案（例如「左下角」→「右上角菜单」） */
+    if (onboardNarrow !== (window.innerWidth <= 760)) renderOnboarding();
+    positionOnboarding();
+  });
+}
+function positionOnboarding() {
+  const { overlay, spot, card } = onboardEls();
+  if (!overlay || !card || !overlay.classList.contains('show')) return;
+  const step = ONBOARD_STEPS[onboardStep];
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const m = 12, gap = 16;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const sheet = vw <= 760;
+  card.classList.toggle('sheet', sheet);
+  const cw = card.offsetWidth, ch = card.offsetHeight;
+  card.dataset.arrow = 'none';
+  const found = step.target ? onboardRect(step.target) : null;
+
+  /* 没有可高亮的目标：全屏遮罩 + 居中卡片 */
+  if (!found) {
+    overlay.classList.add('full');
+    spot.style.opacity = '0';
+    if (sheet) {
+      card.style.left = '8px'; card.style.right = '8px';
+      card.style.top = 'auto'; card.style.bottom = '8px';
+    } else {
+      card.style.right = 'auto'; card.style.bottom = 'auto';
+      card.style.left = Math.round((vw - cw) / 2) + 'px';
+      card.style.top = Math.round(clamp((vh - ch) / 2, m, Math.max(m, vh - ch - m))) + 'px';
+    }
+    return;
+  }
+  overlay.classList.remove('full');
+
+  /* 动态画框：框住目标（带内边距、不超出视口） */
+  const pad = step.pad ?? 10;
+  const r = found.r;
+  const x = clamp(r.left - pad, 4, vw - 4);
+  const y = clamp(r.top - pad, 4, vh - 4);
+  const w = Math.max(0, clamp(r.right + pad, 4, vw - 4) - x);
+  const h = Math.max(0, clamp(r.bottom + pad, 4, vh - 4) - y);
+  spot.style.left = Math.round(x) + 'px';
+  spot.style.top = Math.round(y) + 'px';
+  spot.style.width = Math.round(w) + 'px';
+  spot.style.height = Math.round(h) + 'px';
+  spot.style.borderRadius = Math.round(Math.min(18, Math.max(8, Math.min(w, h) / 4))) + 'px';
+  spot.style.opacity = '1';
+
+  /* 窄屏：卡片固定在底部 */
+  if (sheet) {
+    card.style.left = '8px'; card.style.right = '8px';
+    card.style.top = 'auto'; card.style.bottom = '8px';
+    return;
+  }
+
+  /* 桌面：卡片贴着画框放在目标旁边（右 / 左 / 下 / 上），放不下就换边 */
+  card.style.right = 'auto'; card.style.bottom = 'auto';
+  const space = {
+    right: vw - (x + w) - gap - m,
+    left: x - gap - m,
+    bottom: vh - (y + h) - gap - m,
+    top: y - gap - m,
+  };
+  const need = { right: cw, left: cw, bottom: ch, top: ch };
+  const dirs = ['right', 'left', 'bottom', 'top'];
+  let want = dirs.includes(step.place) ? step.place : null;
+  if (!want || space[want] < need[want]) {
+    want = (want && space[want] >= need[want] ? want : null)
+      || dirs.find(d => space[d] >= need[d])
+      || dirs.slice().sort((a, b) => space[b] - space[a])[0];
+  }
+  let left, top;
+  if (want === 'right') { left = x + w + gap; top = y + h / 2 - ch / 2; }
+  else if (want === 'left') { left = x - gap - cw; top = y + h / 2 - ch / 2; }
+  else if (want === 'bottom') { left = x + w / 2 - cw / 2; top = y + h + gap; }
+  else { left = x + w / 2 - cw / 2; top = y - gap - ch; }
+  left = clamp(left, m, Math.max(m, vw - cw - m));
+  top = clamp(top, m, Math.max(m, vh - ch - m));
+  if (want === 'right' || want === 'left') {
+    card.style.setProperty('--arrow-y', Math.round(clamp(y + h / 2 - top, 22, Math.max(22, ch - 22))) + 'px');
+  } else {
+    card.style.setProperty('--arrow-x', Math.round(clamp(x + w / 2 - left, 22, Math.max(22, cw - 22))) + 'px');
+  }
+  card.dataset.arrow = want;
+  card.style.left = Math.round(left) + 'px';
+  card.style.top = Math.round(top) + 'px';
+}
 function openOnboarding() {
+  const { overlay } = onboardEls();
+  if (!overlay) return;
+  /* 引导里的「左边题库 / 右边答题 / 开始练习」需要在练习页才能高亮 */
+  if (state.view !== 'part1' && state.view !== 'part2' && state.view !== 'part3') {
+    state.view = 'part1';
+    render();
+    savePos();
+  }
   onboardStep = 0;
+  overlay.classList.add('no-anim');
+  overlay.classList.add('show');
   renderOnboarding();
-  document.getElementById('onboardOverlay').classList.add('show');
+  prepareOnboardView();
+  positionOnboarding();
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => overlay.classList.remove('no-anim'));
+  });
 }
 function closeOnboarding() {
+  const { overlay, spot } = onboardEls();
+  if (!overlay) return;
   try { localStorage.setItem(onboardKey(), '1'); localStorage.setItem('manshuo.guide', '1'); } catch (e) {}
-  document.getElementById('onboardOverlay').classList.remove('show');
+  overlay.classList.remove('show', 'full');
+  if (spot) spot.style.opacity = '0';
   const g = document.getElementById('guide');
   if (g) g.classList.add('hide');
 }
+function obGo(n) {
+  onboardStep = Math.max(0, Math.min(ONBOARD_LAST, n));
+  renderOnboarding();
+  requestAnimationFrame(() => {
+    prepareOnboardView();
+    positionOnboarding();
+  });
+}
 function renderOnboarding() {
-  const card = document.getElementById('onboardCard');
+  const { card } = onboardEls();
   if (!card) return;
   const step = ONBOARD_STEPS[onboardStep];
-  const last = onboardStep === ONBOARD_STEPS.length - 1;
-  card.innerHTML = `
+  const last = onboardStep === ONBOARD_LAST;
+  onboardNarrow = window.innerWidth <= 760;
+  const title = (onboardNarrow && step.titleNarrow) || step.title;
+  const desc = (onboardNarrow && step.descNarrow) || step.desc;
+  card.innerHTML = `<div class="onboard-inner">
     <div class="onboard-top">
-      <span class="onboard-badge">新手引导</span>
+      <span class="onboard-badge">新手引导 · ${onboardStep + 1}/${ONBOARD_STEPS.length}</span>
       <button class="modal-close" id="obClose" type="button" aria-label="关闭引导">×</button>
     </div>
     <div class="onboard-dots">${ONBOARD_STEPS.map((_, i) => `<i class="${i === onboardStep ? 'on' : i < onboardStep ? 'done' : ''}"></i>`).join('')}</div>
-    <div class="onboard-hero">${step.icon}</div>
-    <div class="onboard-kicker">第 ${onboardStep + 1} 步 / 共 ${ONBOARD_STEPS.length} 步</div>
-    <h2 class="onboard-title">${esc(step.title)}</h2>
-    <p class="onboard-desc">${esc(step.desc)}</p>
+    <div class="onboard-head">
+      <div class="onboard-hero">${step.icon}</div>
+      <div>
+        <div class="onboard-kicker">第 ${onboardStep + 1} 步 / 共 ${ONBOARD_STEPS.length} 步</div>
+        <h2 class="onboard-title">${esc(title)}</h2>
+      </div>
+    </div>
+    <p class="onboard-desc">${esc(desc)}</p>
     <div class="onboard-tips">${step.tips.map((t, i) => `<div class="onboard-tip"><b>${i + 1}</b><span>${t}</span></div>`).join('')}</div>
     <div class="onboard-actions">
-      <button class="btn ghost" id="obSkip" type="button">跳过引导</button>
+      <button class="btn ghost onboard-skip" id="obSkip" type="button">跳过引导</button>
       <div class="onboard-next">
         ${onboardStep > 0 ? '<button class="btn ghost" id="obPrev" type="button">← 上一步</button>' : ''}
         <button class="btn primary" id="obNext" type="button">${last ? '开始使用 🚀' : '下一步 →'}</button>
       </div>
-    </div>`;
+    </div>
+  </div>`;
   document.getElementById('obClose').onclick = closeOnboarding;
   document.getElementById('obSkip').onclick = closeOnboarding;
   const prev = document.getElementById('obPrev');
-  if (prev) prev.onclick = () => { onboardStep = Math.max(0, onboardStep - 1); renderOnboarding(); };
+  if (prev) prev.onclick = () => obGo(onboardStep - 1);
   document.getElementById('obNext').onclick = () => {
-    if (last) { closeOnboarding(); return; }
-    onboardStep = Math.min(ONBOARD_STEPS.length - 1, onboardStep + 1);
-    renderOnboarding();
+    if (last) closeOnboarding();
+    else obGo(onboardStep + 1);
   };
 }
+/* 导览打开时：窗口变化重新定位，← → 切换步骤，Esc 退出 */
+window.addEventListener('resize', scheduleOnboardPos);
+window.addEventListener('scroll', scheduleOnboardPos, { passive: true });
+document.addEventListener('keydown', (e) => {
+  if (!onboardShown()) return;
+  if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    if (onboardStep < ONBOARD_LAST) obGo(onboardStep + 1); else closeOnboarding();
+  } else if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    if (onboardStep > 0) obGo(onboardStep - 1);
+  }
+});
 
 /* ---------------- 启动 ---------------- */
 (async function start() {
