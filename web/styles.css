@@ -1674,3 +1674,6 @@ details > summary{transition:color .15s ease;}
   .report-quick{padding:10px 11px;}
   .trim-box{padding:7px 9px;}
 }
+
+/* ---------- v3.12 学习报告导出 PDF ---------- */
+.rp-pdf-row{display:flex;justify-content:flex-end;margin:8px 0 2px;}

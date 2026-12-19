@@ -1461,7 +1461,8 @@ function renderProgressSheet(data, offline, mocks) {
       <div class="rp-stat"><small>连续打卡</small><b>${ts.streak}</b><em>天</em></div>
       <div class="rp-stat"><small>今日任务</small><b>${ts.practiced}${ts.goal ? '/' + ts.goal : ''}</b><em>${doneToday ? '已达成 🎉' : (ts.goal ? '还差 ' + Math.max(0, ts.goal - ts.practiced) + ' 题' : '未设目标')}</em></div>
     </div>
-    ${offline ? '<div class="rp-note">现在按本机缓存的历史记录统计（离线或后端没连上时没有四维分项）。</div>' : ''}`;
+    ${offline ? '<div class="rp-note">现在按本机缓存的历史记录统计（离线或后端没连上时没有四维分项）。</div>' : ''}
+    <div class="rp-pdf-row"><button class="btn ghost mini" id="rpExportPdfBtn" type="button" title="打开打印友好页面，可在打印对话框里另存为 PDF">🖨 导出学习报告 PDF</button></div>`;
 
   if (!data.reviews) {
     html += `<div class="sheet-empty">
@@ -1604,6 +1605,8 @@ function renderProgressSheet(data, offline, mocks) {
 
   const box = sheetShell('📊 学习报告', `${Number(data.reviews) || 0} 次复盘`, html);
   if (!box) return;
+  const rpPdfBtn = box.querySelector('#rpExportPdfBtn');
+  if (rpPdfBtn) rpPdfBtn.onclick = () => openProgressPrint(data, offline, mocks);
   box.querySelectorAll('.rp-weak-row[data-qid]').forEach(btn => {
     btn.onclick = () => { if (jumpToQuestion(btn.dataset.qid)) toast('已定位到这道题，再来一遍吧'); };
   });
@@ -3237,6 +3240,128 @@ function openReportPrint(p) {
 </div>
 </body></html>`;
   const w = window.open('', '_blank', 'width=840,height=920');
+  if (!w) { toast('浏览器拦截了导出窗口，请允许弹窗后再点一次'); return; }
+  try {
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+  } catch (err) { toast('导出窗口写入失败，请重试'); return; }
+  try { w.focus(); } catch (err) {}
+  setTimeout(() => { try { w.print(); } catch (err) {} }, 380);
+}
+
+/* 学习报告打印 / PDF（v3.12）：打印友好页面，可在打印对话框里另存为 PDF */
+function openProgressPrint(data, offline, mocks) {
+  data = data || {};
+  const e = esc;
+  const ts = todayStats();
+  const avg = data.avg_total != null ? Number(data.avg_total).toFixed(1) : '—';
+  const best = data.best_total != null ? Number(data.best_total).toFixed(1) : '—';
+  const tgtN = data.target_band != null ? Number(data.target_band) : (Number(PROF.target_band) || 0);
+  const dims = Array.isArray(data.dims) ? data.dims : [];
+  const weakest = dims.length ? dims.reduce((a, b) => (Number(b.score) < Number(a.score) ? b : a)) : null;
+  const wInfo = weakest ? dimInfo(weakest.name) : null;
+  const trend = Array.isArray(data.trend) ? data.trend : [];
+  const parts = Array.isArray(data.by_part) ? data.by_part : [];
+  const weak = Array.isArray(data.weak) ? data.weak : [];
+  const heat = data.heatmap && Array.isArray(data.heatmap.days) ? data.heatmap : null;
+  const achs = Array.isArray(data.achievements) ? data.achievements : [];
+  const mockList = Array.isArray(mocks) ? mocks : [];
+  const when = new Date().toLocaleString('zh-CN', { hour12: false });
+  const sec = (title, body) => body ? `<section class="sec"><h2>${e(title)}</h2>${body}</section>` : '';
+  const trendMin = trend.length ? Math.min(...trend.map(t => Number(t.total) || 0)) : 0;
+  const trendTopRaw = Math.max(...trend.map(t => Number(t.total) || 0), tgtN || 0);
+  const trendTop = Math.min(9, Math.max(6.5, Math.ceil((trendTopRaw + 0.2) * 2) / 2));
+  const trendBase = Math.max(0, Math.min(5.5, trendMin - 1));
+  const trendHTML = trend.length ? `<div class="bars">${trend.map(t => {
+    const v = Number(t.total) || 0;
+    const h = Math.max(8, Math.min(100, Math.round(Math.max(0, v - trendBase) / Math.max(0.5, trendTop - trendBase) * 100)));
+    const dt = t.created_at ? new Date(t.created_at) : null;
+    const lbl = dt && !isNaN(dt) ? (dt.getMonth() + 1) + '/' + dt.getDate() : '';
+    const hit = tgtN && v >= tgtN;
+    return `<div class="bar${hit ? ' hit' : ''}"><em>${v.toFixed(1)}</em><i style="height:${h}%"></i><span>${e(lbl)}</span></div>`;
+  }).join('')}</div><div class="small">共 ${trend.length} 次最近复盘${tgtN ? ' · 目标线 ' + Number(tgtN).toFixed(1) + ' 分（深色为已达目标）' : ''}</div>` : '';
+  const heatHTML = heat && heat.days.length ? `<div class="hm">${heat.days.map(d => `<i class="lv${Number(d.level) || 0}" title="${e(d.date)} · 练 ${Number(d.count) || 0} 题"></i>`).join('')}</div><div class="small">最近 12 周 · 已练 ${Number(data.practiced) || 0} 题 · 累计复盘 ${Number(data.reviews) || 0} 次</div>` : '';
+  const achHTML = achs.length ? `<div class="achs">${achs.map(a => `<div class="ach${a.unlocked ? ' on' : ''}"><b>${e(a.icon || '🏅')} ${e(a.name)}</b>${a.unlocked ? '' : '<span>未解锁</span>'}<small>${e(a.unlocked ? a.desc : a.progress_text)}</small></div>`).join('')}</div>` : '';
+  const partsHTML = parts.some(p => p.reviews) ? `<table><thead><tr><th>部分</th><th>平均分</th><th>复盘次数</th></tr></thead><tbody>${parts.map(p => `<tr><td>${e((PART_META['part' + p.part] || {}).icon || '')} ${e(navName('part' + p.part))}</td><td class="num">${p.avg != null ? Number(p.avg).toFixed(1) : '—'}</td><td class="num">${Number(p.reviews) || 0}</td></tr>`).join('')}</tbody></table>` : '';
+  const weakHTML = weak.length ? `<table><thead><tr><th>部分 / 话题</th><th>题目</th><th>最近得分</th><th>差距</th></tr></thead><tbody>${weak.map(w => {
+    const b = questionBrief(w.question_id);
+    const score = Number(w.total).toFixed(1);
+    const gap = Number(w.gap) > 0 ? '差 ' + Number(w.gap).toFixed(1) + ' 分' : '已达线';
+    if (!b) return `<tr><td>—</td><td>${e(w.question_id)}（已不在题库）</td><td class="num">${score}</td><td>${e(gap)}</td></tr>`;
+    return `<tr><td>${e(b.partLabel)} · ${e(b.topic)}</td><td>${e(b.ask)}</td><td class="num">${score}</td><td>${e(gap)}</td></tr>`;
+  }).join('')}</tbody></table>` : '';
+  const mockHTML = mockList.length ? `<table><thead><tr><th>时间</th><th>平均分</th><th>完成题数</th><th>三部分平均</th></tr></thead><tbody>${mockList.slice(0, 12).map(m => {
+    const pa = (m.part_avg && typeof m.part_avg === 'object') ? m.part_avg : {};
+    const pTxt = ['1', '2', '3'].map(k => pa[k] != null ? 'P' + k + ' ' + Number(pa[k]).toFixed(1) : 'P' + k + ' —').join(' / ');
+    return `<tr><td>${e(mockDateLabel(m.created_at))}</td><td class="num">${(Number(m.avg) || 0).toFixed(1)}</td><td class="num">${Number(m.done) || 0} / ${Number(m.total) || 6}</td><td>${e(pTxt)}</td></tr>`;
+  }).join('')}</tbody></table>` : '';
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>慢慢说 · 雅思口语学习报告</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:26px 30px 40px;font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;color:#2f2a24;background:#faf7f1;line-height:1.7;font-size:13.5px}
+  .page{max-width:780px;margin:0 auto;background:#fff;border:1px solid #e7dfd2;border-radius:14px;padding:30px 34px}
+  .no-print{display:flex;justify-content:flex-end;gap:10px;max-width:780px;margin:0 auto 12px}
+  .no-print button{border:0;border-radius:999px;padding:9px 18px;background:#2f5037;color:#fff;font:inherit;font-size:13px;cursor:pointer}
+  h1{font-size:21px;margin:0 0 4px;letter-spacing:.02em}
+  .sub{color:#8b8175;font-size:12px;margin-bottom:16px}
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+  .card{padding:11px 12px;border-radius:12px;background:#f4efe6;border:1px solid #e7dfd2}
+  .card small{display:block;font-size:11px;color:#8b8175}
+  .card b{font-family:Georgia,"Times New Roman",serif;font-size:23px;color:#2f5037}
+  .card em{display:block;font-style:normal;font-size:11px;color:#6f665b}
+  .sec{margin:16px 0 0;page-break-inside:avoid}
+  .sec h2{font-size:14.5px;margin:0 0 7px;padding-bottom:4px;border-bottom:1px solid #e7dfd2;color:#2f5037}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{border:1px solid #e7dfd2;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f7f2ea;font-weight:600}
+  td.num{text-align:right;font-family:Georgia,serif;width:76px;white-space:nowrap}
+  .small{font-size:11.5px;color:#8b8175}
+  .tip{margin-top:8px;padding:9px 11px;border-radius:10px;background:#f7f2ea;border:1px solid #e7dfd2;font-size:12.5px}
+  .bars{display:flex;align-items:flex-end;gap:6px;height:110px;padding-top:14px;border-bottom:1px solid #e7dfd2}
+  .bar{flex:1;min-width:14px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:10px;color:#6f665b}
+  .bar em{font-style:normal;font-family:Georgia,serif;color:#2f2a24;margin-bottom:2px}
+  .bar i{display:block;width:100%;max-width:28px;background:#9db18f;border-radius:4px 4px 0 0}
+  .bar.hit i{background:#2f5037}
+  .bar span{margin-top:3px;white-space:nowrap}
+  .hm{display:grid;grid-template-rows:repeat(7,11px);grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;margin:4px 0 6px}
+  .hm i{display:block;border-radius:2px;background:#efeae0}
+  .hm i.lv1{background:#d9e3cf}.hm i.lv2{background:#b8cda6}.hm i.lv3{background:#86a974}.hm i.lv4{background:#3f6b4a}
+  .achs{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+  .ach{padding:6px 9px;border:1px solid #e7dfd2;border-radius:9px;background:#fbf8f3;font-size:11.5px}
+  .ach.on{border-color:#9db18f;background:#f3f7ef}
+  .ach b{font-size:12px;margin-right:5px}
+  .ach span{font-size:10.5px;color:#9a9083}
+  .ach small{display:block;color:#6f665b;font-size:11px}
+  .foot{margin-top:22px;font-size:11px;color:#9a9083;border-top:1px dashed #e0d6c8;padding-top:10px}
+  @media print{
+    body{background:#fff;padding:0;font-size:11.5px}
+    .page{max-width:none;border:0;border-radius:0;padding:6mm 8mm}
+    .no-print{display:none !important}
+    @page{margin:12mm 10mm}
+  }
+</style></head><body>
+<div class="no-print"><button onclick="window.print()">🖨 打印 / 另存为 PDF</button></div>
+<div class="page">
+  <h1>慢慢说 · 雅思口语学习报告</h1>
+  <div class="sub">导出时间 ${e(when)}${offline ? ' · 离线数据（基于本机缓存）' : ''} · 慢慢说 · 雅思口语练习站</div>
+  <div class="cards">
+    <div class="card"><small>平均分</small><b>${e(avg)}</b><em>${tgtN ? '目标 ' + Number(tgtN).toFixed(1) : '未设目标分'}</em></div>
+    <div class="card"><small>最高分</small><b>${e(best)}</b><em>共 ${Number(data.practiced) || 0} 道题</em></div>
+    <div class="card"><small>复盘次数</small><b>${Number(data.reviews) || 0}</b><em>累计完成</em></div>
+    <div class="card"><small>连续打卡</small><b>${ts.streak}</b><em>今天已练 ${ts.practiced}${ts.goal ? ' / ' + ts.goal : ''} 题</em></div>
+  </div>
+  ${dims.length ? sec('四项能力平均分', `<table><thead><tr><th>维度</th><th>平均分</th><th>说明</th></tr></thead><tbody>${dims.map(d => `<tr><td>${e(d.name)}</td><td class="num">${Number(d.score).toFixed(1)}</td><td>${e(dimTooltip(d.name))}</td></tr>`).join('')}</tbody></table>${wInfo ? `<div class="tip"><b>下一步优先补 ${e(wInfo.short)}：</b>${e(wInfo.tip)}</div>` : ''}`) : sec('四项能力平均分', '<div class="small">暂无四维分项记录（旧记录或离线数据）。</div>')}
+  ${sec('最近成绩走势', trendHTML)}
+  ${sec('最近 12 周练习热力图', heatHTML)}
+  ${sec('成就徽章', achHTML)}
+  ${sec('全真模考记录', mockHTML)}
+  ${sec('三个部分各自平均', partsHTML)}
+  ${sec('最该重练的题', weakHTML)}
+  <div class="foot">慢慢说 · 雅思口语练习站 · 本报告由本机数据生成，仅保存在本机；发音预估为练习方向参考，不是真实声学测评。</div>
+</div>
+</body></html>`;
+  const w = window.open('', '_blank', 'width=860,height=940');
   if (!w) { toast('浏览器拦截了导出窗口，请允许弹窗后再点一次'); return; }
   try {
     w.document.open();
