@@ -1628,3 +1628,13 @@ button:not(:disabled):active{transform:translateY(1px);}
 .mark-season select:focus{border-color:var(--accent);}
 .mark-ic{font-size:11px;line-height:1;vertical-align:1px;}
 .topic-name .mark-ic{margin-left:2px;}
+
+/* ---------- v3.9 轻练习 / 完整评估 + 导出 PDF ---------- */
+.mode-badge{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;font-size:10px;letter-spacing:.02em;background:var(--panel-2);border:1px solid var(--line-soft);color:var(--ink-2);vertical-align:1px;white-space:nowrap;}
+.mode-badge.quick{background:#FBF0E3;border-color:#E3C79F;color:#8A5418;font-weight:600;}
+.report-quick{border:1px solid #EAD9C2;border-radius:12px;padding:12px 14px;background:#FFFBF4;}
+.report-quick h4{margin-top:0;}
+.quick-line{font-family:Georgia,"Times New Roman",serif;font-size:14px;line-height:1.8;color:var(--ink);margin:4px 0 8px;}
+.quick-points{margin:0 0 8px;padding-left:18px;font-size:13px;line-height:1.75;color:var(--ink-2);}
+.quick-points li{margin:3px 0;}
+@media (max-width:560px){.mode-badge{margin-left:0;display:block;width:fit-content;margin-top:4px;}}

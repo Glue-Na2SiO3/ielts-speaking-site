@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.8.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.9.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -265,8 +265,9 @@ def topics(part: int | None = Query(default=None, ge=1, le=3),
 
 # ---------------- 用户设置 ----------------
 NAV_NAME_KEYS = ("notes", "part1", "part2", "part3", "exp")
-PROFILE_KEYS = ("exam_date", "target_band", "daily_goal", "theme", "nav_names", "voice", "scoring_strict", "auto_play", "topic_marks")
+PROFILE_KEYS = ("exam_date", "target_band", "daily_goal", "theme", "nav_names", "voice", "scoring_strict", "auto_play", "review_mode", "topic_marks")
 THEMES = ("warm", "forest", "ocean", "dusk")
+REVIEW_MODES = ("full", "quick")   # full=完整评估报告，quick=轻练习快速点评
 # 打分严格度：rule 评分整体偏移（宽松 +0.4 / 标准 0 / 严格 -0.4），大模型评分也会收到对应口吻提示
 STRICT_LEVELS = ("lenient", "standard", "strict")
 # 朗读音色：用浏览器自带语音合成（不花 token）；这里只记偏好，自动 / 美式 / 英式 / 澳式 / 加拿大 / 印度
@@ -284,6 +285,7 @@ class ProfileIn(BaseModel):
     voice: dict | None = None
     scoring_strict: str | None = Field(default=None, max_length=16)
     auto_play: bool | None = None
+    review_mode: str | None = Field(default=None, max_length=16)
     topic_marks: dict | None = None
 
 
@@ -334,6 +336,9 @@ def _profile_patch(body: ProfileIn) -> dict:
     if "scoring_strict" in patch:
         if patch["scoring_strict"] not in STRICT_LEVELS:
             raise HTTPException(status_code=400, detail="打分严格度只能是 " + " / ".join(STRICT_LEVELS))
+    if "review_mode" in patch:
+        if patch["review_mode"] not in REVIEW_MODES:
+            raise HTTPException(status_code=400, detail="复盘模式只能是 " + " / ".join(REVIEW_MODES))
     if "topic_marks" in patch:
         raw_marks = patch["topic_marks"] if isinstance(patch["topic_marks"], dict) else {}
         clean_marks: dict[str, list[str]] = {}

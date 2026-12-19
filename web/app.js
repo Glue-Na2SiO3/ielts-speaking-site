@@ -3063,18 +3063,25 @@ function openMockDetail(m, offline) {
   };
 }
 
+/* 复盘显示模式（v3.9）：full=完整评估报告，quick=轻练习快速点评；单次可在复盘页临时切换（p.quickView） */
+function isQuickReport(p) {
+  if (p && p.quickView != null) return !!p.quickView;
+  return PROF.review_mode === 'quick';
+}
+
 /* 把本次复盘整理成 Markdown（导出 .md，方便放进 Notion / Obsidian / 发给老师看） */
 function buildReportMarkdown(p) {
   const r = p.report || {};
   const dims = Array.isArray(r.dims) && r.dims.length ? r.dims : [];
+  const quick = isQuickReport(p);
   const lines = [
-    `# 慢慢说 · 学习复盘`,
+    `# 慢慢说 · 学习复盘${quick ? '（轻练习快速点评）' : ''}`,
     '',
     `- **练习分类**：${p.p2 ? `${navName('part2')}（Part 2）` : `${navName('part1')} / ${navName('part3')}（Part 1 / 3）`}`,
     `- **话题**：${(p.topic && p.topic.name) || ''}`,
     `- **题目**：${(p.q && p.q.zh) || ''}`,
     `- **时间**：${new Date().toLocaleString('zh-CN', { hour12: false })}`,
-    `- **总分**：**${Number(r.total).toFixed(1)} / 9**（${r.engine === 'llm' ? '大模型评分' : '本地规则评分'}）`,
+    `- **总分**：**${Number(r.total).toFixed(1)} / 9**（${r.engine === 'llm' ? '大模型评分' : '本地规则评分'}${quick ? ' · 轻练习快速点评' : ' · 完整评估'}）`,
     `- **统计**：${r.words || 0} words · ${r.sentences || 0} sentences · 平均句长 ${r.avgLen || 0} 词 · 填充词 ${r.fillers || 0} 处`,
     '',
   ];
@@ -3087,7 +3094,7 @@ function buildReportMarkdown(p) {
   if (p.finalText) lines.push('## 我所说的内容', '', p.finalText, '');
   if (Array.isArray(r.good) && r.good.length) lines.push('## 做得好的地方', '', ...r.good.map(x => `- ${x}`), '');
   if (Array.isArray(r.bad) && r.bad.length) lines.push('## 下一步改这里', '', ...r.bad.map(x => `- ${x}`), '');
-  if (Array.isArray(r.issues) && r.issues.length) {
+  if (!quick && Array.isArray(r.issues) && r.issues.length) {
     lines.push('## 逐句诊断', '');
     r.issues.forEach(it => {
       lines.push(`- 「${it.sentence || ''}」`);
@@ -3097,13 +3104,13 @@ function buildReportMarkdown(p) {
     });
     lines.push('');
   }
-  if (Array.isArray(r.upgrades) && r.upgrades.length) {
+  if (!quick && Array.isArray(r.upgrades) && r.upgrades.length) {
     lines.push('## 高分替换', '');
     r.upgrades.forEach(u => lines.push(`- ${u.from || ''} → **${u.to || ''}**${u.note ? '（' + u.note + '）' : ''}`));
     lines.push('');
   }
-  if (Array.isArray(r.logic_tips) && r.logic_tips.length) lines.push('## 逻辑优化', '', ...r.logic_tips.map(x => `- ${x}`), '');
-  if (r.pronunciation && typeof r.pronunciation === 'object') {
+  if (!quick && Array.isArray(r.logic_tips) && r.logic_tips.length) lines.push('## 逻辑优化', '', ...r.logic_tips.map(x => `- ${x}`), '');
+  if (!quick && r.pronunciation && typeof r.pronunciation === 'object') {
     const pn = r.pronunciation;
     lines.push(`## 发音预估：${Number(pn.score).toFixed(1)} / 9（${pn.label || '参考估算'}）`, '');
     if (Array.isArray(pn.weak_points)) pn.weak_points.forEach(x => lines.push(`- ${x}`));
@@ -3111,16 +3118,101 @@ function buildReportMarkdown(p) {
     if (pn.disclaimer) lines.push('', `> ${pn.disclaimer}`);
     lines.push('');
   }
-  if (Array.isArray(p.followups) && p.followups.length) {
+  if (!quick && Array.isArray(p.followups) && p.followups.length) {
     lines.push('## 考官追问', '');
     p.followups.forEach((f, i) => {
       lines.push(`${i + 1}. **${f.question_en || ''}**`, `   ${f.question_zh || ''}${f.tip ? '（' + f.tip + '）' : ''}`);
     });
     lines.push('');
   }
-  if (r.rewrite) lines.push('## 改写成可背版本', '', r.rewrite, '');
-  if (p.sample) lines.push('## 示范答案', '', p.sample, '');
+  if (!quick && r.rewrite) lines.push('## 改写成可背版本', '', r.rewrite, '');
+  if (!quick && p.sample) lines.push('## 示范答案', '', p.sample, '');
+  if (quick) lines.push('> ⚡ 当前是轻练习快速点评：只保留总分、四维与核心点评。需要逐句诊断、高分替换、逻辑优化、发音预估、考官追问与范文时，可在复盘页切到完整评估报告。', '');
   return lines.join('\n') + '\n';
+}
+
+/* 导出 / 打印 PDF：打开打印友好页面（自带 @media print 样式，浏览器「另存为 PDF」即可；不引入外部库） */
+function openReportPrint(p) {
+  const r = (p && p.report) || {};
+  const dims = Array.isArray(r.dims) ? r.dims : [];
+  const e = esc;
+  const when = new Date().toLocaleString('zh-CN', { hour12: false });
+  const issues = Array.isArray(r.issues) ? r.issues : [];
+  const ups = Array.isArray(r.upgrades) ? r.upgrades : [];
+  const tips = Array.isArray(r.logic_tips) ? r.logic_tips : [];
+  const pron = (r.pronunciation && typeof r.pronunciation === 'object') ? r.pronunciation : null;
+  const fus = Array.isArray(p.followups) ? p.followups : [];
+  const sec = (title, body) => body ? `<section class="sec"><h2>${e(title)}</h2>${body}</section>` : '';
+  const ul = arr => (Array.isArray(arr) && arr.length) ? `<ul>${arr.map(x => `<li>${e(x)}</li>`).join('')}</ul>` : '';
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>慢慢说 · 雅思口语练习报告</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:26px 30px 40px;font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;color:#2f2a24;background:#faf7f1;line-height:1.7;font-size:13.5px}
+  .page{max-width:760px;margin:0 auto;background:#fff;border:1px solid #e7dfd2;border-radius:14px;padding:30px 34px}
+  .no-print{display:flex;justify-content:flex-end;gap:10px;max-width:760px;margin:0 auto 12px}
+  .no-print button{border:0;border-radius:999px;padding:9px 18px;background:#2f5037;color:#fff;font:inherit;font-size:13px;cursor:pointer}
+  h1{font-size:21px;margin:0 0 4px;letter-spacing:.02em}
+  .sub{color:#8b8175;font-size:12px;margin-bottom:18px}
+  .hero{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;padding:14px 16px;border-radius:12px;background:#f4efe6;margin-bottom:16px}
+  .big{font-family:Georgia,"Times New Roman",serif;font-size:38px;font-weight:700;color:#2f5037;line-height:1}
+  .big small{font-size:14px;color:#8b8175;font-weight:400}
+  .meta{font-size:12px;color:#6f665b;text-align:right;line-height:1.65}
+  .sec{margin:16px 0 0;page-break-inside:avoid}
+  .sec h2{font-size:14.5px;margin:0 0 7px;padding-bottom:4px;border-bottom:1px solid #e7dfd2;color:#2f5037}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{border:1px solid #e7dfd2;padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f7f2ea;font-weight:600}
+  td.num{text-align:right;font-family:Georgia,serif;width:64px}
+  ul{margin:4px 0 0;padding-left:20px}
+  li{margin:3px 0}
+  .diag-item{padding:7px 10px;border:1px solid #eee6da;border-radius:9px;margin:6px 0;background:#fbf8f3}
+  .diag-sent{font-family:Georgia,serif;font-size:12.5px;margin-bottom:3px}
+  .prob{font-size:12px;margin:3px 0}
+  .tag{display:inline-block;padding:1px 7px;border:1px solid #d9cfc0;border-radius:999px;font-size:11px;margin-right:4px;background:#fff}
+  .wrong{color:#b4593f;text-decoration:line-through;font-family:Georgia,serif}
+  .better{font-family:Georgia,serif;font-weight:600}
+  .up{padding:5px 8px;border-radius:8px;background:#fbf8f3;border:1px solid #eee6da;margin:4px 0;font-size:12.5px}
+  .box{padding:10px 12px;border-radius:10px;background:#fbf8f3;border:1px solid #eee6da;font-family:Georgia,"Times New Roman",serif;white-space:pre-wrap}
+  .small{font-size:11.5px;color:#8b8175}
+  .foot{margin-top:22px;font-size:11px;color:#9a9083;border-top:1px dashed #e0d6c8;padding-top:10px}
+  @media print{
+    body{background:#fff;padding:0;font-size:12px}
+    .page{max-width:none;border:0;border-radius:0;padding:6mm 8mm}
+    .no-print{display:none !important}
+    @page{margin:12mm 10mm}
+  }
+</style></head><body>
+<div class="no-print"><button onclick="window.print()">🖨 打印 / 另存为 PDF</button></div>
+<div class="page">
+  <h1>慢慢说 · 雅思口语练习报告</h1>
+  <div class="sub">完整评估报告 · 导出时间 ${e(when)} · ${r.engine === 'llm' ? '大模型评分' : '本地规则评分'}${r.strictness ? ' · 严格度 ' + e(r.strictness) : ''}</div>
+  <div class="hero">
+    <div class="big">${Number(r.total).toFixed(1)}<small> / 9</small></div>
+    <div class="meta">${e((p.topic && p.topic.name) || '')} · ${e((p.q && p.q.zh) || '')}<br>${r.words || 0} words · ${r.sentences || 0} sentences · 平均句长 ${r.avgLen || 0} 词 · 填充词 ${r.fillers || 0} 处${PROF.target_band ? '<br>目标 ' + Number(PROF.target_band).toFixed(1) + ' 分' : ''}</div>
+  </div>
+  ${dims.length ? sec('四项能力评分', `<table><thead><tr><th>维度</th><th>分数</th><th>说明</th></tr></thead><tbody>${dims.map(d => `<tr><td>${e(d.name)}</td><td class="num">${Number(d.score).toFixed(1)}</td><td>${e(dimTooltip(d.name))}</td></tr>`).join('')}</tbody></table>`) : ''}
+  ${sec('做得好的地方', ul(r.good))}
+  ${sec('下一步改这里', ul(r.bad))}
+  ${sec('逐句诊断', issues.length ? issues.map(it => `<div class="diag-item"><div class="diag-sent">${e(it.sentence || '')}</div>${(Array.isArray(it.problems) ? it.problems : []).map(pb => `<div class="prob"><span class="tag">${e(pb.label || pb.type || '问题')}</span><span class="wrong">${e(pb.text || '')}</span>${pb.better ? ' → <span class="better">' + e(pb.better) + '</span>' : ''}${pb.hint ? ' <span class="small">' + e(pb.hint) + '</span>' : ''}</div>`).join('')}</div>`).join('') : '<div class="small">没发现明显问题。</div>')}
+  ${sec('高分替换', ups.length ? ups.map(u => `<div class="up"><span class="wrong">${e(u.from || '')}</span> → <span class="better">${e(u.to || '')}</span>${u.note ? ' <span class="small">' + e(u.note) + '</span>' : ''}</div>`).join('') : '')}
+  ${sec('逻辑优化', ul(tips))}
+  ${pron ? sec(`发音预估：${Number(pron.score).toFixed(1)} / 9（${pron.label || '参考估算'}）`, ul(pron.weak_points) + (Array.isArray(pron.tips) && pron.tips.length ? `<p class="small">练习建议：${e(pron.tips.join(' '))}</p>` : '') + (pron.disclaimer ? `<p class="small">${e(pron.disclaimer)}</p>` : '')) : ''}
+  ${sec('考官追问', fus.length ? fus.map((f, i) => `<div class="up"><b>${i + 1}. ${e(f.question_en || '')}</b><br>${e(f.question_zh || '')}${f.tip ? ' <span class="small">（' + e(f.tip) + '）</span>' : ''}</div>`).join('') : '')}
+  ${r.rewrite ? sec('改写成可背版本', `<div class="box">${e(r.rewrite)}</div>`) : ''}
+  ${p.sample ? sec('示范答案', `<div class="box">${e(p.sample)}</div>`) : ''}
+  ${p.finalText ? sec('我所说的内容', `<div class="box">${e(p.finalText)}</div>`) : ''}
+  <div class="foot">慢慢说 · 雅思口语练习站 · 发音预估是基于语速 / 停顿的练习方向参考，不是真实声学测评。报告内容只保存在本机。</div>
+</div>
+</body></html>`;
+  const w = window.open('', '_blank', 'width=840,height=920');
+  if (!w) { toast('浏览器拦截了导出窗口，请允许弹窗后再点一次'); return; }
+  try {
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+  } catch (err) { toast('导出窗口写入失败，请重试'); return; }
+  try { w.focus(); } catch (err) {}
+  setTimeout(() => { try { w.print(); } catch (err) {} }, 380);
 }
 
 /* 释放历史复盘音频的临时 blob URL */
@@ -3659,12 +3751,14 @@ function renderPracticeModal() {
     const isExam = p.examIdx != null && p.examIdx >= 0;
     const isExamLast = isExam && p.examIdx >= (p.examTotal || 1) - 1;
     const examPartNow = Number(p.examPart) || 1;
+    const quick = isQuickReport(p);
     m.innerHTML = `
       <div class="modal-head">
         <span class="modal-title">AI 复盘 · ${esc(practiceKindName(p))}${focusBadge(p)}
           <span style="font-size:10px;color:var(--ink-3);letter-spacing:.04em;margin-left:8px">
             ${r.engine === 'llm' ? '大模型评分' : '本地规则评分'}
           </span>
+          <span class="mode-badge${quick ? ' quick' : ''}" id="modeBadge">${quick ? '⚡ 轻练习快速点评' : '📋 完整评估报告'}</span>
         </span>
         <button class="modal-close" id="mClose">×</button>
       </div>
@@ -3690,7 +3784,13 @@ function renderPracticeModal() {
         </div>
         <div class="hint-line" style="text-align:right;margin-top:2px">鼠标停在维度名称上可看评分说明</div>
         ${r.fallback_reason && !/未配置模型或密钥/.test(r.fallback_reason) ? `<div class="report-warn">AI 点评这次没成功，已自动回退本地规则评分：${esc(r.fallback_reason)}</div>` : ''}
-        <div class="report-block">
+        ${quick ? `<div class="report-block report-quick" id="quickSummary">
+          <h4>⚡ 一句话点评<span class="hist-tip">轻练习快速点评 · 只看核心</span></h4>
+          <p class="quick-line">${esc(r.good && r.good[0] ? r.good[0] : '')}${r.bad && r.bad[0] ? ' ' + esc(r.bad[0]) : ''}</p>
+          <ul class="quick-points">${(r.good || []).concat(r.bad || []).slice(0, 3).map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+          <div class="hint-line">已折叠：逐句诊断、高分替换、逻辑优化、发音预估、考官追问、改写与范文。点下面「📋 展开完整报告」可以随时展开；在「我的设置 → 复盘显示模式」里可设为默认。</div>
+        </div>` : ''}
+        ${!quick ? `<div class="report-block">
           <h4>做得好的地方</h4>
           <ul>${r.good.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
         </div>
@@ -3705,8 +3805,8 @@ function renderPracticeModal() {
             <button class="btn ghost mini" id="followupBtn" type="button">🎤 让考官追问</button>
             <button class="btn ghost mini" id="followupSpeakBtn" type="button">▶ 听考官读题</button>
           </div>
-        </div>
-        ${(() => {
+        </div>` : ''}
+        ${!quick ? (() => {
           const dIssues = Array.isArray(r.issues) ? r.issues : [];
           const dUps = Array.isArray(r.upgrades) ? r.upgrades : [];
           const dTips = Array.isArray(r.logic_tips) ? r.logic_tips : [];
@@ -3745,18 +3845,18 @@ function renderPracticeModal() {
           ${Array.isArray(pron.tips) && pron.tips.length ? `<div class="hint-line">${pron.tips.map(x => esc(x)).join(' ')}</div>` : ''}
           ${pron.disclaimer ? `<div class="hint-line">${esc(pron.disclaimer)}</div>` : ''}
         </div>` : ''}`;
-        })()}
-        ${r.rewrite ? `
+        })() : ''}
+        ${!quick && r.rewrite ? `
         <div class="report-block">
           <h4 class="report-h4">改写成可背版本<button class="btn ghost mini read-btn" id="readRewriteBtn" type="button" title="朗读这段改写">▶ 朗读</button><button class="btn ghost mini read-btn${phraseHas(r.rewrite) ? ' saved' : ''}" id="saveRewriteBtn" type="button" data-phrase="${esc(r.rewrite)}" title="把这段收进我的表达本">${phraseHas(r.rewrite) ? '★ 已收藏好句' : '＋ 收进表达本'}</button></h4>
           <div class="sample-box">${esc(r.rewrite)}</div>
         </div>` : ''}
-        ${p.sample && String(p.sample).trim() ? `
+        ${!quick && p.sample && String(p.sample).trim() ? `
         <div class="report-block">
           <h4 class="report-h4">示范答案<button class="btn ghost mini read-btn" id="readSampleBtn" type="button" title="朗读示范答案">▶ 朗读范文</button><button class="btn ghost mini read-btn" id="intensiveSampleBtn" type="button" title="把范文拆成一句一句听，可遮住原文练盲听">🎧 精听</button><button class="btn ghost mini read-btn${phraseHas(p.sample) ? ' saved' : ''}" id="saveSampleBtn" type="button" data-phrase="${esc(p.sample)}" title="把这篇范文收进我的表达本">${phraseHas(p.sample) ? '★ 已收藏好句' : '＋ 收进表达本'}</button></h4>
           <div class="sample-box">${esc(p.sample)}</div>
         </div>` : ''}
-        ${hist.length > 1 ? `
+        ${!quick && hist.length > 1 ? `
         <div class="report-block">
           <h4>这道题练过 ${hist.length} 次<span class="hist-tip">点分数可以回看那一次复盘</span></h4>
           <div class="hist-chips">${hist.slice(0, 8).map((h, i) => {
@@ -3774,12 +3874,18 @@ function renderPracticeModal() {
           ${isFocus && isFocusLast ? `<button class="btn primary" id="focusDoneBtn" type="button">🎉 完成专项连练</button>` : ''}
           <button class="btn ${(isFocus || isExam) ? 'ghost' : 'primary'}" id="againBtn" type="button">再练一次</button>
           <button class="btn ghost" id="saveAnsBtn">存为我的答案</button>
+          <button class="btn ghost" id="modeToggleBtn" type="button" title="临时切换轻练习快速点评 / 完整评估报告">${quick ? '📋 展开完整报告' : '⚡ 切到轻练习点评'}</button>
           <button class="btn ghost" id="copyBtn">复制复盘</button>
           <button class="btn ghost" id="downloadBtn">导出复盘 .txt</button>
           <button class="btn ghost" id="downloadMdBtn">导出复盘 .md</button>
+          <button class="btn ghost" id="downloadPdfBtn" type="button" title="打开打印友好页面，可在打印对话框里另存为 PDF">导出报告 PDF</button>
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
+    const modeToggleBtn = $('#modeToggleBtn');
+    if (modeToggleBtn) modeToggleBtn.onclick = () => { p.quickView = !quick; renderPracticeModal(); };
+    const downloadPdfBtn = $('#downloadPdfBtn');
+    if (downloadPdfBtn) downloadPdfBtn.onclick = () => openReportPrint(p);
     renderFollowupBox(p, false);
     const followupBtn = $('#followupBtn');
     if (followupBtn) followupBtn.onclick = () => askFollowup(p);
@@ -4806,7 +4912,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------------- 我的设置 / 我的题库 ---------------- */
-const PROF = { exam_date: '', target_band: 6.5, daily_goal: 5, theme: 'warm', nav_names: {}, voice: { lang: 'en-US', rate: 0.92, name: '' }, scoring_strict: 'standard', auto_play: false, topic_marks: { weak: [], new: [], keep: [] } };
+const PROF = { exam_date: '', target_band: 6.5, daily_goal: 5, theme: 'warm', nav_names: {}, voice: { lang: 'en-US', rate: 0.92, name: '' }, scoring_strict: 'standard', auto_play: false, review_mode: 'full', topic_marks: { weak: [], new: [], keep: [] } };
 /* 每日任务可选题数：默认 5 题，其它随时可选（首页今日条和设置面板都从这儿取） */
 const GOAL_OPTIONS = [1, 2, 3, 5, 8, 10, 15, 20];
 const BANK = [];
@@ -4930,6 +5036,13 @@ function renderSettings() {
         <div class="ai-field">
           <label>每天目标（题）</label>
           <select id="setGoal">${goals.map(g => `<option value="${g}" ${Number(PROF.daily_goal) === g ? 'selected' : ''}>${g} 题</option>`).join('')}</select>
+        </div>
+        <div class="ai-field">
+          <label>复盘显示模式</label>
+          <select id="setReviewMode" title="完整评估报告包含逐句诊断、高分替换、逻辑优化、发音预估、考官追问等；轻练习快速点评只保留总分、四维与核心点评">
+            <option value="full" ${(PROF.review_mode || 'full') === 'full' ? 'selected' : ''}>📋 完整评估报告</option>
+            <option value="quick" ${PROF.review_mode === 'quick' ? 'selected' : ''}>⚡ 轻练习快速点评</option>
+          </select>
         </div>
         <div class="ai-field">
           <label>打分严格度</label>
@@ -5107,6 +5220,7 @@ function renderSettings() {
       theme: pickedTheme ? pickedTheme.value : (PROF.theme || 'warm'),
       scoring_strict: (document.getElementById('setStrict') && document.getElementById('setStrict').value) || PROF.scoring_strict || 'standard',
       auto_play: !!(document.getElementById('setAutoPlay') && document.getElementById('setAutoPlay').checked),
+      review_mode: (document.getElementById('setReviewMode') && document.getElementById('setReviewMode').value) || PROF.review_mode || 'full',
       voice: {
         lang: pickedAcc ? pickedAcc.value : (voicePick.lang || 'en-US'),
         rate: Number($s('setVoiceRate').value) || 0.92,
