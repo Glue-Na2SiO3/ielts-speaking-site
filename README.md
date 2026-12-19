@@ -10,8 +10,8 @@
 [![SQLite](https://img.shields.io/badge/SQLite-Local-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![Vanilla JS](https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?logo=javascript&logoColor=black)](#-技术架构)
 [![Local First](https://img.shields.io/badge/Local--First-Offline%20Ready-7C8A66)](#-隐私与安全)
-[![Tests](https://img.shields.io/badge/Tests-720%20passed-brightgreen)](#-测试与质量保障)
-[![Version](https://img.shields.io/badge/Version-v3.27.0-B4795C)]()
+[![Tests](https://img.shields.io/badge/Tests-768%20passed-brightgreen)](#-测试与质量保障)
+[![Version](https://img.shields.io/badge/Version-v3.28.0-B4795C)]()
 
 [✨ 功能亮点](#-功能亮点) · [🚀 快速开始](#-快速开始) · [🏗️ 技术架构](#-技术架构) · [📖 接口与数据表](#-接口说明) · [🧪 测试](#-测试与质量保障) · [🗺️ 后续计划](#-优化清单与路线图)
 
@@ -130,6 +130,7 @@
 - **首屏加载体验与提速（v3.16）**：`index.html` 内置首屏启动骨架屏（3 张统计卡 + 2 块面板的 shimmer 占位与「正在加载题库与页面…」提示，`#work aria-busy="true"`），JS 加载前就有完整布局、不白屏；连接本机服务期间继续显示同一套骨架屏（「正在连接本机服务，马上就好…」）；`data.js` / `extras.js` 加 `rel="preload"` 提前并行拉取；`<noscript>` 提示需开启 JavaScript；启动时原本串行的 `loadAI / loadProfile / loadBank` 三个请求改为 `Promise.all` 并行（减少 2 个来回），并记录 `window.__bootMs` 到 `<html data-boot-ms>` 方便性能观测；390px 窄屏骨架屏 0 横向溢出（第三张统计卡自动隐藏）。
 - **备份恢复补齐模考记录（v3.23）**：「我的设置 → 从备份恢复」之前只恢复答案 / 设置 / 复盘 / 收藏 / 表达本，漏了备份文件里的模考记录（后端 `/api/restore` 与导出早已支持）；现在会一并提交 `mocks` 并恢复（去重计数），设置底部状态与 toast 会显示「恢复成功：x 条答案、y 条历史复盘、…、z 条模考记录」，同时刷新本机模考缓存与统计；设置里的备份说明也更新为「答案 + 历史复盘（含逐句诊断 / 发音预估 / 考官追问）+ 收藏 + 表达本 + 模考记录 + 设置」。
 - **四套主题对比度审计（v3.25）**：逐主题（暖阳米 / 青竹林 / 海盐蓝 / 暮霞紫）用 WCAG 对比度公式实测 20 个关键文字元素，发现辅助文字 `--ink-3` 对卡片底色只有 2.8–3.4:1、发音分数 `--accent` 3.8–4.45:1 → 四套主题统一把 `--ink-3` 压深（暖 `#756D5B` / 森 `#5F725A` / 海 `#586D77` / 暮 `#665863`），发音预估分数改用 `--accent-ink`，快速点评卡 / 轻练习徽章 / 薄弱 chip / 删除确认色改用主题变量（`--quick-bg / --quick-line / --tag-warm-bg / --tag-warm-line / --tag-warm-ink / --danger-ink`），冷色与紫色主题下不再出现突兀的暖米色硬编码；复测四套主题 20 个元素全部 ≥ 4.5:1（最低 4.70–5.91）。
+- **纯离线模式复盘增强评估（v3.28）**：没连上本机服务、直接打开 `web/index.html` 或断网（`API.on === false`）时，点「生成复盘」不再只有总分 / 四维 / 3 条点评：新增 `web/offline_review.js`（与 `server/scoring.py` 规则对齐、无网络无 DOM 依赖）补齐 **逐句诊断（六类问题 + 地道改法 + 提示）、高分替换（最多 5 条）、逻辑优化建议、发音预估（有语音指标按语速 / 停顿估算，否则纯文本粗估）**；完整报告模式与 PDF / Markdown 导出同样可用；在线评分逻辑不变。`offline_review.js?v=1` / `app.js?v=83`。
 - **目录分组与折叠面板键盘无障碍（v3.27）**：左侧题库目录每个大类标题是原生 `button`（`aria-expanded` 同步展开 / 收起、`aria-controls` 指向题目行容器 `.group-body`），收起时容器加 `hidden` 属性，读屏和 Tab 都不会再读到已收起的主题；实测真实 `Enter` / `空格` 可开合分组并保留焦点，`:focus-visible` 显示 2px 主题色焦点环。Part2「草稿纸」与「裁剪录音」的 `<summary>` 补 `aria-controls`（指向 `#p2Notes` / `#trimBody`）、键盘提示与 `:focus-visible` 焦点环；修复练习浮层 `空格 / 回车` 快捷键会抢走 `summary` 原生开合的问题（守卫增加 `summary` 与 `[role="button"]`）。`app.js?v=82` / `styles.css?v=53`。
 - **全局快捷键与帮助面板（v3.26）**：`Ctrl/⌘ + K` 关闭浮层并聚焦左侧搜索框（非练习分类页先切回热身快问）；`?`（输入框外）打开「⌨️ 快捷键帮助」面板，用 `kbd` 键帽列出全部快捷键；`Alt + ← / →` 切换上一题 / 下一题并 toast 提示；`F` 收藏 / 取消收藏当前题；`Esc` 逐层关闭。帮助面板可从三处打开：`?`、左下角「我的设置 → ⌨️ 快捷键帮助」、菜单最底部「⌨️ 快捷键帮助」；输入框 / 下拉框 / 可编辑区域与浮层打开时不误触发。练习浮层内 `空格 / 回车` 开始、切换作答、结束保持不变。
 - **口语要点 & 高分表达**：答题结构、扣分点、连接词、救场句、句型收藏，支持浏览器朗读。**高分表达 v3.20 扩到 5 组 44 条**——新增「讨论与收束」分组 12 条 Part 3 句型（`That's a fair point, but…` / `It really depends on the situation.` / `There are two sides to this issue.` / `A good example of this is…` / `On the one hand… on the other hand…` / `What matters most is…` / `From a wider perspective,` / `This is partly because…` / `All things considered,` 等），点句朗读、点 ＋ 收进表达本，面板顶部自动显示 44 条。
@@ -251,7 +252,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe tools\pack.py
 ```
 
-> **打包会带什么？**（v3.18 校验）自动排除**整个 `data/`**（`app.db`、备份、录音、138MB 本地 whisper 模型、日志）、`.env`、`.venv`、测试与开发脚本（`tools/test_*`、`run_tests.py`、`test_fuzz.py`、`monkey_ui.js`、`*.mjs`、`seed_core.json` 等）、`__pycache__`、`*.log` / `*.zip`；发布包实测 **33 个文件 / 2.6MB**（原始 10.1MB，修复前误含本地模型和备份约 128MB）。解压后双击 `启动网站.bat`，首次启动会自动创建 `data/` 并初始化数据库；可用 `tools\run_tests.py tools\test_pack.py` 校验打包清单。
+> **打包会带什么？**（v3.18 校验）自动排除**整个 `data/`**（`app.db`、备份、录音、138MB 本地 whisper 模型、日志）、`.env`、`.venv`、测试与开发脚本（`tools/test_*`、`run_tests.py`、`test_fuzz.py`、`monkey_ui.js`、`*.mjs`、`seed_core.json` 等）、`__pycache__`、`*.log` / `*.zip`；发布包实测 **34 个文件 / 2.6MB**（原始 10.2MB，含 v3.28 新增 `web/offline_review.js`；修复前误含本地模型和备份约 128MB）。解压后双击 `启动网站.bat`，首次启动会自动创建 `data/` 并初始化数据库；可用 `tools\run_tests.py tools\test_pack.py` 校验打包清单。
 
 ---
 
@@ -355,7 +356,7 @@ speaking-site/
 .\.venv\Scripts\python.exe tools\run_tests.py tools\test_iter5.py
 ```
 
-最近一次运行：**31 个脚本 · 720 项检查 · 全部通过** ✅
+最近一次运行：**32 个脚本 · 768 项检查 · 全部通过** ✅
 
 | 脚本 | 覆盖内容 | 检查数 |
 | --- | --- | ---: |
@@ -388,9 +389,10 @@ speaking-site/
 | `test_iter17.py` | 静态资源缓存策略：入口页与无 `?v=` 资源 `no-cache`、带 `?v=` 的 `app.js / styles.css / extras.js / data.js` 一年 `immutable` + ETag、`If-None-Match` 304、接口 `no-store`、安全头、GZip 正常 | 20 |
 | `test_iter18.py` | 清空我的练习记录 `DELETE /api/practice-data`：401、清除计数（答案 / 复盘 / 收藏 / 表达本 / 模考）、清空后 state / progress / mocks / phrases / 导出答案均为空、保留 profile 设置 / 自建题库 / AI 配置、用户列表仍在、不影响其他用户、重复清空计数为 0、清空前备份可恢复、清空后注销正常 | 21 |
 | `test_iter19.py` | 历史复盘补存考官追问 `PUT /api/reports/{id}/followups`：清洗（空白规整、截断 300/160/40、engine 归类、跳过空英文、最多 10 条）、覆盖与清空、历史详情持久化且不破坏 total/dims/issues、备份包含、他人复盘 404、不存在 404、401、非数组 422、按用户隔离 | 20 |
-| `test_pack.py` | 打包发布校验：`keep()` 排除整个 `data/`（app.db / models / backups / audio）、`.env`、`.venv`、测试与开发脚本、日志 / 缓存 / zip；保留必需运行文件；临时打 zip 校验 CRC、目录前缀、无隐私数据、必需文件齐全、体积 < 30MB（实测 33 个文件 / 2.6MB） | 53 |
+| `test_pack.py` | 打包发布校验：`keep()` 排除整个 `data/`（app.db / models / backups / audio）、`.env`、`.venv`、测试与开发脚本、日志 / 缓存 / zip；保留必需运行文件；临时打 zip 校验 CRC、目录前缀、无隐私数据、必需文件齐全、体积 < 30MB（实测 34 个文件 / 2.6MB） | 53 |
 | `test_extras.py` | 拓展内容校验（Node 沙箱执行 `extras.js` 与 `data.js`）：VOCAB_PACKS 18 话题 × 8 = 144、id 唯一、新增 8 话题齐全、词伙 / 中文 / 例句不重复；SONG_DAILY 恰好 30 首且包含 v3.21 新增 6 首、结构完整；EXPRESSIONS 5 组 / 44 条、新分组「讨论与收束」12 条、不重复、与 `server/seed.json` 一致、题库仍 11,469 题且范文无缺失 | 52 |
 
+| `test_offline_review.py` | 纯离线复盘增强评估（Node 加载 `web/offline_review.js` 与 Python `server/scoring.py` 逐项对齐）：BAD / GOOD / PLAIN / 空文本 / 超长特殊字符的逐句诊断、高分替换、逻辑建议完全一致；六类问题齐全；发音预估纯文本与语音指标（好 / 差 / 脏数据 / 字符串数字 / 极端值夹紧 0–9 / 严格度 ±0.4）一致；`offlineReviewExtras` 合并字段 | 48 |
 **浏览器随机操作巡检（`tools/monkey_ui.js`）**：把文件注入站点页面后 `await __monkeyRun(1000)`，每轮随机执行 34 类动作并检查弹层泄漏、横向滚动、异常文本、核心 DOM、view 与偏好不变量；v3.17 扩展后覆盖 v3.2–v3.16 新功能（设置严格度/复盘模式/自动朗读保存、abort 无关的完整复盘流程 + 考官追问 + 轻练习/完整切换 + PDF 导出（桩 window.open）、话题标记、草稿保存与恢复、录音裁剪、精听逐句高亮连播、无障碍焦点 / Tab 循环 / Esc）。本轮在临时 8769 服务跑满 **1050 轮：0 问题**（34 类动作全部命中，0 控制台错误，`a11y 32 / draftFlow 15 / marks 45 / reportFlow 35 / settingsSave 23 / trimFlow 16 / intensiveFlow 38`）。
 此外，关键前端交互已通过浏览器端到端验证：离线同步/旧缓存不复活、粘贴白名单防 XSS、编辑删空即清空、搜索防抖与中文输入法、位置记忆、随机不重复、提示音、快捷键、复盘导出、历史回看与录音回放、统计与 7 天趋势、收藏、模型密钥显示隐藏与校验、口令输入、离线弹窗关闭。
 另外提供 `tools/test_fuzz.py`：500 轮随机接口 / 边界巡检（固定随机种子）+ 6 线程 × 15 次并发写入，校验全部接口的状态码与不变量（`\.\.venv\Scripts\python.exe tools\test_fuzz.py <base_url>`）；配合浏览器随机操作巡检 1000+ 轮（开合各面板 / 切题 / 筛选 / 搜索 / 设置主题 / 精听 / 快问快答 / 模考入口、检查控制台异常、弹层泄漏、横向滚动、界面异常文本），本轮 1500+ 轮巡检发现并修复 3 个问题后复测 0 问题。
@@ -504,6 +506,7 @@ speaking-site/
 - [x] v3.6 录音草稿本机缓存：IndexedDB 自动保存录音 / 转写 / 语音指标，刷新或关闭后可「恢复草稿 / 丢弃」，7 天过期、按用户隔离、生成复盘或重录后清理，恢复后录音重新保存到服务端
 - [x] v3.7 AI 考官追问：`POST /api/followup`（大模型优先，离线模板回退：Part 1/2/3 模板 + 回答关键词 + 不重复追问）；复盘页追问区块（打字机动画、中文翻译、答题提示、换一个追问、朗读追问、写入 Markdown）；新增 `test_iter14.py`（35 项）
 - [x] v3.8 话题标记：薄弱话题 / 当季新题 / 保留题标记（题目面板一键切换 + 题季下拉），状态下拉新增三类筛选与数量，话题列表显示 ⚠ / 🆕 / 📚 图标；`profile.topic_marks` 服务端校验 / 隔离 / 备份恢复；新增 `test_iter15.py`（20 项）
+- [x] v3.28 纯离线模式复盘增强评估：新增 `web/offline_review.js`（诊断 / 高分替换 / 逻辑 / 发音，与 `server/scoring.py` 对齐）并接入 `analyze()`，离线「生成复盘」补齐逐句诊断 / 高分替换 / 逻辑优化 / 发音预估；新增 `tools/test_offline_review.py` 48 项 Node+Python 对齐单测；`offline_review.js?v=1` / `app.js?v=83`
 - [x] v3.27 目录分组与折叠面板键盘无障碍：分组标题 `aria-expanded / aria-controls` + `.group-body[hidden]` 收起不读屏、原生 Enter/空格开合；Part2 草稿纸 / 裁剪录音 summary 补 `aria-controls` 与焦点环；修复练习快捷键抢占 summary 空格/回车；`app.js?v=82` / `styles.css?v=53`
 - [x] v3.26 全局快捷键与帮助面板：`Ctrl/⌘+K` 聚焦搜索、`?` 打开快捷键帮助（7 行键帽说明）、`Alt+←/→` 换题、`F` 收藏、输入框内不误触发；设置与菜单新增帮助入口；`app.js?v=80` / `styles.css?v=52`
 - [x] v3.25 四套主题对比度审计：`--ink-3` 四主题压深到 ≥4.7:1、发音分数用 `--accent-ink`、快速点评 / 薄弱标记 / 删除确认改用主题变量；实测四套主题 × 20 个关键元素 0 项低于 4.5:1；`styles.css?v=51`
@@ -582,6 +585,7 @@ speaking-site/
 - `v2.1.0` **氛围与深度**：参考主流口语 / 听力学习产品新增四项——🎧「每日一听英文歌」（`web/extras.js` 24 首歌单按日期轮换，含推荐语、听法、3 个可朗读可收藏的表达、本周歌单、换一首与正版搜索链接，不内嵌版权音频）；🎧「逐句精听」（范文拆句、单句朗读、连播全文、盲听遮原文 / 看原文 / 再遮住、收进表达本）；⚡「60 秒快问快答」（Part 1 随机热身题、60 秒倒计时、下一题 / 跳过 / 提前结束、本地最佳纪录与破纪录庆祝）；学习报告新增「最近 12 周练习热力图」与「10 枚成就徽章」（`/api/progress` 增加 `heatmap / achievements / max_streak / answers_count / phrases_count`，离线模式本地同口径计算）；顶栏加「🎧 每日一听」胶囊按钮；`test_progress.py` 扩到 56 项
 - `v2.2.0` **全真模考 + 听歌打卡**：顶栏「🎓 模考」与菜单新增「全真模考」——按考试顺序「热身快问 3 题 → 话题卡独白 1 张 → 深度讨论 2 题」三关连练一套（共 6 题，沿用平时计时与复盘流程，标题/复盘带「🎓 全真模考 x/6」徽章，复盘主按钮变「下一关 →」），练完出「模考小结」（整套平均对照目标、完成题数、最高部分、三部分各自平均并标出最弱项与建议、每题本次得分可点回题目，可查看学习报告或再考一套）；每日一听新增「○ 今天听过了」打卡与本周歌单「已听打卡 x / 7」✓ 标记（本机按用户保存）；窄屏隐藏顶栏模考胶囊、菜单里照常进入；版本 2.2.0
 - `v3.0.0` **深度学习闭环**：① 模考记录——新增 `mock_exams` 表与 `GET/POST/DELETE /api/mocks`，模考小结自动存档（离线存本机），新增「🎓 模考记录」面板（次数 / 最高 / 最近 / 对比上次 / 最近 10 次走势 / 历次列表 / 点一条看详情与逐题得分 / 两步删除），学习报告新增「全真模考记录」区块，随备份恢复迁移并每人保留最近 100 次；② 逐句精听升级「跟读录音对比」——每句可 🎤 跟读（MediaRecorder），录完可 ▶ 我的 / 🎤 重录 / ×，和 ▶ 听 交替对比，仅当前页面不落盘，关掉自动停录音、释放麦克风与 URL，无权限有中文提示；③ 新增「📚 话题词伙」——`web/extras.js` 内置 10 个高频话题 × 8 个地道词伙与原创例句（带中文释义），入口在口语要点标签 / 高分表达 / 菜单，可朗读词伙与例句、一键把「词伙 — 中文」收进表达本；④ 每日一听新增「连续听歌 x 天 🔥」、5 天鼓励与 7 天集满奖励横幅；新增 `test_mocks.py`（33 项）
+- `v3.28.0` **纯离线模式复盘增强评估**：新增 `web/offline_review.js`，把 `server/scoring.py` 的 `diagnose`（CHINGLISH / GRAMMAR / COLLOCATION / SELF_FIX / REPEAT / filler、UPGRADE_MAP、逻辑建议）与 `estimate_pronunciation`（cleanSpeech、语速 / 停顿 / 最长停顿、严格度偏移、0–9 夹紧）等价移植为纯前端 `offlineReviewExtras(text, speech, strict)`；`web/app.js` 的 `analyze(text, sample, speech)` 合并 `issues / issue_count / upgrades / logic_tips / pronunciation`，离线与后端失败回退时传入 `p.speech`；`web/index.html` 在 app.js 前加载 `offline_review.js?v=1` 并升 `app.js?v=83`；新增 `tools/test_offline_review.py`（48 项，Node 加载模块与 Python 规则逐条比对）并加入 `run_tests.py` / `pack.py` DEV_TOOLS
 - `v3.27.0` **目录分组与折叠面板键盘无障碍**：`web/app.js` 分组渲染给 `.group-head` 增加 `aria-expanded` / `aria-controls`，题目行包进 `.group-body`（`role="group"` + `aria-label`，收起时 `hidden`），点击同步更新；Part2 草稿纸 `<summary aria-controls="p2Notes">` 与裁剪录音 `<summary aria-controls="trimBody">` 补 `title` 键盘提示；练习浮层空格 / 回车快捷键守卫加入 `summary` 与 `[role="button"]`，不再抢占折叠面板的原生键盘开合；`web/styles.css` 追加 `.group-head / .p2-prep summary / .trim-box > summary` 的 `:focus-visible` 2px 焦点环与 `.group-body[hidden]` 规则；`app.js?v=82` / `styles.css?v=53`
 - `v3.26.0` **全局快捷键与帮助面板**：`web/app.js` 新增 `openShortcutHelp()`（`sheetShell` 渲染 7 行键帽说明：Ctrl/⌘+K、?、F、Alt+←/→、空格/回车、Esc、Enter）、`shortcutTypingTarget()` / `shortcutOverlayOpen()` 守卫与全局 `keydown`：Ctrl/⌘+K 逐层关闭 sheet / 设置 / 题库 / 菜单 / AI 并聚焦 `#searchInput`，`?` 打开帮助，Alt+←/→ 轮换主题并 toast，F 点击 `#favBtn`，输入框 / 浮层内不触发；设置底部新增 `#setShortcutsBtn`「⌨️ 快捷键帮助」、菜单新增「⌨️ 快捷键帮助」项、练习浮层快捷键提示补齐；`web/styles.css` 追加 `.sc-list / .sc-row / .sc-keys kbd / .sc-desc` 样式（560px 以下纵向换行）；`app.js?v=80` / `styles.css?v=52`
 - `v3.25.0` **四套主题对比度审计**：`web/styles.css` 追加主题对比度覆写：`:root` / `forest` / `ocean` / `dusk` 各自设置 `--ink-3`（#756D5B / #5F725A / #586D77 / #665863，均 ≥4.7:1）与 `--quick-bg / --quick-line / --tag-warm-bg / --tag-warm-line / --tag-warm-ink / --danger-ink`；`.mode-badge.quick`、`.mark-chip.weak.on`、`.mark-chip:hover`、`.report-quick`、`.pron-score`、`.diag-wrong`、`.ph-del.armed` 改为引用主题变量；`styles.css?v=51`

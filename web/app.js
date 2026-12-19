@@ -3899,10 +3899,10 @@ function renderPracticeModal() {
             speech: p.speech || null
           });
         } else {
-          p.report = analyze(text, p.sample);
+          p.report = analyze(text, p.sample, p.speech);
         }
       } catch (e) {
-        p.report = analyze(text, p.sample);
+        p.report = analyze(text, p.sample, p.speech);
         p.report.engine = 'rule';
         p.report.fallback_reason = '后端未响应，已在本机按规则评分';
         toast('后端未响应，已切回本地规则评分');
@@ -4810,7 +4810,7 @@ async function askFollowup(p) {
   }
 }
 
-function analyze(text, sample) {
+function analyze(text, sample, speech) {
   const t = String(text || '').replace(/\s+/g, ' ').trim();
   const words = (t.match(/[A-Za-z][A-Za-z'’-]*/g) || []);
   const n = words.length;
@@ -4852,12 +4852,16 @@ function analyze(text, sample) {
   if (n > 200) bad.push(`写了 ${n} 词，考场上说不完；删掉重复解释，留一个最强的例子即可。`);
   if (!bad.length) bad.push('细节还可以更具体：把 “a lot of food” 换成 “a bowl of noodles with chili oil”。');
 
-  return {
+  /* v3.28 纯离线复盘增强：补齐逐句诊断 / 高分替换 / 逻辑优化 / 发音预估（规则与 server/scoring.py 对齐） */
+  const extras = (typeof offlineReviewExtras === 'function')
+    ? offlineReviewExtras(t, speech || null, 'standard')
+    : { issues: [], issue_count: 0, upgrades: [], logic_tips: [], pronunciation: null };
+  return Object.assign({
     total, words: n, sentences: sents.length, avgLen,
     fillers: fillersList.length, dims, good: good.slice(0, 3), bad: bad.slice(0, 3),
     text: `【复盘】${total.toFixed(1)}/9 ｜ ${n} 词 · ${sents.length} 句\n` +
       dims.map(d => `${d.name}: ${d.score}`).join('  ') + '\n\n改进：\n- ' + bad.join('\n- ')
-  };
+  }, extras);
 }
 
 /* ---------------- 导出 ---------------- */

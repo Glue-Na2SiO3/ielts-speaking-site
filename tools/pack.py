@@ -26,7 +26,7 @@ DEV_TOOLS = {"test_llm.py", "test_edge.py", "test_upload.py", "smoke_test.py",
              "test_iter3.py", "test_iter4.py", "test_iter5.py", "test_iter6.py",
              "test_iter7.py", "test_iter8.py", "test_iter9.py", "test_iter10.py",
              "test_scoring.py", "test_llm_errors.py", "test_seed_sync.py", "test_auto_backup.py",
-             "test_profile_custom.py", "test_progress.py", "test_phrases.py", "test_mocks.py", "test_iter11.py", "test_iter12.py", "test_iter13.py", "test_iter14.py", "test_iter15.py", "test_iter16.py", "test_iter17.py", "test_iter18.py", "test_iter19.py", "test_pack.py", "test_extras.py", "test_fuzz.py", "monkey_ui.js",
+             "test_profile_custom.py", "test_progress.py", "test_phrases.py", "test_mocks.py", "test_iter11.py", "test_iter12.py", "test_iter13.py", "test_iter14.py", "test_iter15.py", "test_iter16.py", "test_iter17.py", "test_iter18.py", "test_iter19.py", "test_pack.py", "test_extras.py", "test_offline_review.py", "test_fuzz.py", "monkey_ui.js",
              "build_bank.mjs", "samples.mjs", "p2_samples.mjs", "seed_core.json",
              "run_tests.py",
              "_dump_schema.py", "_check_data.py", "_peek_ids.py", "_peek_ai.py"}
