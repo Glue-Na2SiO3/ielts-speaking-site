@@ -1754,3 +1754,8 @@ html[data-theme="dusk"]{
 .sc-keys kbd{display:inline-block;padding:3px 8px;border-radius:7px;border:1px solid var(--line);border-bottom-width:2px;background:var(--panel);font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--ink);line-height:1.4;white-space:nowrap;}
 .sc-desc{flex:1;font-size:12.5px;line-height:1.7;color:var(--ink-2);}
 @media (max-width:560px){.sc-row{flex-direction:column;gap:5px;}.sc-keys{min-width:0;}}
+
+/* ---------- v3.27 目录分组与折叠面板键盘无障碍 ---------- */
+.topic-group.collapsed .group-body[hidden]{display:none;}
+.group-head:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-color:var(--accent);color:var(--accent-ink);}
+.p2-prep summary:focus-visible,.trim-box > summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px;}

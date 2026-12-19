@@ -2156,6 +2156,7 @@ function renderPracticeView() {
   const hasFilter = state.catFilter !== 'all' || !!state.search.trim() || state.status !== 'all';
   const curTopic = list[st.topic];
   let groupShown = 0;
+  let groupSeq = 0;
   groups.forEach(g => {
     const catOrder = new Map(g.cats.map((c, i) => [c, i]));
     const items = shown
@@ -2169,19 +2170,32 @@ function renderPracticeView() {
     const hasActive = !!curTopic && g.cats.includes(curTopic.cat || '我的题库');
     const isCollapsed = !hasFilter && (collapsedGroups.has(gKey) || (!hasActive && !expandedGroups.has(gKey)));
     const groupEl = el('div', 'topic-group' + (isCollapsed ? ' collapsed' : ''));
+    /* v3.27 键盘 / 读屏无障碍：原生 button 支持 Enter / 空格，aria-expanded 同步开合状态，
+       aria-controls 指向包裹题目行的 group-body；收起时给 group-body 加 hidden，读屏与 Tab 都不会读到已收起的行 */
+    const bodyId = `groupBody-${kind}-${++groupSeq}`;
     const head = el('button', 'group-head', '');
     head.type = 'button';
-    head.title = `展开 / 收起「${g.name}」`;
-    head.innerHTML = `<span class="group-name"><span class="group-caret">▾</span>${g.icon} ${esc(g.name)}</span>
+    head.title = `展开 / 收起「${g.name}」（Enter / 空格）`;
+    head.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+    head.setAttribute('aria-controls', bodyId);
+    head.innerHTML = `<span class="group-name"><span class="group-caret" aria-hidden="true">▾</span>${g.icon} ${esc(g.name)}</span>
       <span class="group-count">${items.length} ${isP2 ? '张' : '主题'} · ${qCnt} ${isP2 ? '卡' : '题'}</span>`;
+    const body = el('div', 'group-body');
+    body.id = bodyId;
+    body.setAttribute('role', 'group');
+    body.setAttribute('aria-label', `${g.name} 话题列表`);
+    body.hidden = isCollapsed;
     head.onclick = () => {
       const nowCollapsed = !groupEl.classList.contains('collapsed');
       groupEl.classList.toggle('collapsed', nowCollapsed);
+      head.setAttribute('aria-expanded', nowCollapsed ? 'false' : 'true');
+      body.hidden = nowCollapsed;
       if (nowCollapsed) { collapsedGroups.add(gKey); expandedGroups.delete(gKey); }
       else { collapsedGroups.delete(gKey); expandedGroups.add(gKey); }
     };
     groupEl.appendChild(head);
-    items.forEach(t => groupEl.appendChild(topicRow(t)));
+    items.forEach(t => body.appendChild(topicRow(t)));
+    groupEl.appendChild(body);
     listBox.appendChild(groupEl);
   });
   /* 兜底：万一有主题没被任何分组接住，也要显示出来 */
@@ -3626,7 +3640,7 @@ function renderPracticeModal() {
         <div class="hint-line">建议先默读一遍，${p.p2 ? '准备 1 分钟，陈述 2 分钟' : '准备 15 秒，作答 45 秒'}；录音只存在本机。</div>
         <div id="draftBanner" class="draft-banner" style="display:none"></div>
         ${p.p2 ? `<details class="p2-prep" ${p2NoteGet(p.topic.id, p.qi) ? 'open' : ''}>
-          <summary>📝 先写关键词提纲（草稿纸 · 不评分，只存在本机）</summary>
+          <summary aria-controls="p2Notes" title="Enter / 空格 展开或收起草稿纸">📝 先写关键词提纲（草稿纸 · 不评分，只存在本机）</summary>
           <textarea id="p2Notes" spellcheck="false" maxlength="1500" placeholder="只写关键词：When · who · what happened · how I felt…">${esc(p2NoteGet(p.topic.id, p.qi))}</textarea>
         </details>` : ''}
         <div class="rec-row">
@@ -3634,7 +3648,7 @@ function renderPracticeModal() {
           <button class="btn ghost" id="skipBtn">跳过录音，直接复盘</button>
           ${p.sample && String(p.sample).trim() ? '<button class="btn ghost" id="readyReadBtn" type="button" title="先听一遍参考范文再开口">▶ 听范文</button>' : ''}
         </div>
-        <div class="hint-line" style="margin-top:12px">快捷键：空格 / 回车开始 · Alt+←/→ 换题 · Ctrl/⌘+K 搜索 · ? 快捷键帮助 · Esc 关闭（输入框内不触发）</div>
+        <div class="hint-line" style="margin-top:12px">快捷键：空格 / 回车开始 · Alt+←/→ 换题 · Ctrl/⌘+K 搜索 · ? 快捷键帮助 · Esc 关闭（输入框 / 折叠标题 / 按钮上不触发）</div>
       </div>`;
     $('#mClose').onclick = closePractice;
     bindP2Notes(p);
@@ -3708,7 +3722,7 @@ function renderPracticeModal() {
           const en = dur ? Math.max(st + Math.min(0.2, dur), Math.min(rawEn, dur)) : 0;
           const avail = p.audioDuration === -1;
           return `<details class="trim-box" id="trimBox"${p.trimOpen ? ' open' : ''}>
-          <summary>✂️ 裁剪录音（去掉开头 / 结尾多余部分）${p.trimmed ? ' · 已裁剪' : ''}</summary>
+          <summary aria-controls="trimBody" title="Enter / 空格 展开或收起裁剪面板">✂️ 裁剪录音（去掉开头 / 结尾多余部分）${p.trimmed ? ' · 已裁剪' : ''}</summary>
           <div id="trimBody">
             ${avail ? '<div class="trim-meta">这段录音读不出时长（浏览器不支持解码），不能裁剪，可直接回放 / 重录。</div>' : (!dur ? '<div class="trim-meta" id="trimMeta">正在读取录音时长，稍等…</div>' : `
             <div class="trim-grid">
@@ -4423,7 +4437,8 @@ document.addEventListener('keydown', (e) => {
   const p = practiceState;
   if (!p || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target;
-  if (t && t.closest && t.closest('button, a, input, textarea, select, [contenteditable="true"]')) return;
+  /* v3.27：summary（Part2 草稿纸 / 裁剪录音）与 role=button 也要让原生 Enter / 空格生效，不能被练习快捷键抢走 */
+  if (t && t.closest && t.closest('button, a, input, textarea, select, summary, [role="button"], [contenteditable="true"]')) return;
   if (document.getElementById('loginOverlay')?.classList.contains('show')) return;
   if (p.stage === 'ready') { e.preventDefault(); startPracticeTimer(); }
   else if (p.stage === 'running' && p.phase === 'prep') { e.preventDefault(); beginSpeaking(); }
@@ -6895,7 +6910,7 @@ function openShortcutHelp() {
     ['?', '打开快捷键帮助（输入框、下拉框、可编辑区域里不触发；浮层打开时不叠加）'],
     ['F', '收藏 / 取消收藏当前题目（练习分类页，浮层打开时不触发）'],
     ['Alt + ← / →', '上一题 / 下一题（练习分类页切换主题，不改变当前编辑状态）'],
-    ['空格 / 回车', '练习浮层：开始计时 → 开始作答 → 结束作答（焦点在按钮或输入框时不拦截）'],
+    ['空格 / 回车', '练习浮层：开始计时 → 开始作答 → 结束作答（焦点在按钮、输入框或折叠标题时不拦截）'],
     ['Esc', '逐层关闭当前弹层 / 面板 / 新手引导'],
     ['Enter', '在手动添加表达本、登录、模型密钥等输入框里提交'],
   ];
