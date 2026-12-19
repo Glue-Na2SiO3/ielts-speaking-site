@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>慢慢说 · 雅思口语练习</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%23F6F2E5%27/%3E%3Ctext x=%2732%27 y=%2744%27 font-size=%2736%27 text-anchor=%27middle%27 font-family=%27serif%27 fill=%27%235B5A46%27%3E慢%3C/text%3E%3C/svg%3E" />
-<link rel="stylesheet" href="styles.css?v=22" />
+<link rel="stylesheet" href="styles.css?v=23" />
 </head>
 <body>
 <div class="app">
@@ -64,10 +64,10 @@
 
     <div class="guide" id="guide">
       <div class="guide-text">
-        <b>第一次用？三步就够。</b>
-        ① 选左边的话题 → ② 点「开始练习」按真实考试计时说一遍 → ③ 把说的写下来（装好语音模型会自动转）→ 点「生成复盘」看分数和改法。
-        答案会自动保存，左下角可以接 DeepSeek 让点评更像真人。
+        <b>👋 第一次用？</b>
+        题库已内置 <b>45 类 · 538 主题 · 11,469 道</b>口语题。跟着新手引导走一遍：选话题 → 开始练习 → 生成复盘，2 分钟就能上手。
       </div>
+      <button class="guide-x primary" id="guideOpen" type="button">新手引导</button>
       <button class="guide-x" id="guideClose" type="button">知道了</button>
     </div>
 
@@ -100,10 +100,13 @@
 <div class="overlay" id="loginOverlay">
   <div class="login-card" id="loginCard"></div>
 </div>
+<div class="overlay" id="onboardOverlay">
+  <div class="onboard-card" id="onboardCard"></div>
+</div>
 <div class="toast" id="toast"></div>
 
-<script src="data.js"></script>
-<script src="app.js?v=41"></script>
+<script src="data.js?v=2"></script>
+<script src="app.js?v=42"></script>
 </body>
 </html>
 

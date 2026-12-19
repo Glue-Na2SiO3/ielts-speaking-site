@@ -319,7 +319,8 @@ async function showLogin(message) {
     const marks = [
       'manshuo.speaking.v1.' + id, 'manshuo.profile.' + id,
       'manshuo.examDate.' + id, 'manshuo.pending.v1.' + id,
-      'manshuo.pos.v1.' + id, 'manshuo.fav.v1.' + id
+      'manshuo.pos.v1.' + id, 'manshuo.fav.v1.' + id,
+      'manshuo.onboard.v1.' + id, 'manshuo.sound.v1.' + id
     ];
     try {
       Object.keys(localStorage).forEach(k => {
@@ -495,6 +496,7 @@ const state = {
   notesTab: 'part1',
   search: '',
   cat: 'all',
+  catFilter: 'all',
   status: 'all',
   editing: false
 };
@@ -970,6 +972,7 @@ function filteredList(list) {
       ? t.qs.some((q, i) => stripTags(getAnswer(t.id, i)).toLowerCase().includes(kw))
       : stripTags(getAnswer(t.id, 0)).toLowerCase().includes(kw));
     if (!nameHit && !answerHit) return false;
+    if (state.catFilter !== 'all' && (t.cat || '我的题库') !== state.catFilter) return false;
     if (state.status === 'fav') {
       if (t.qs) return t.qs.some((_, i) => FAV.has(answerKey(t.id, i)));
       return FAV.has(answerKey(t.id, 0));
@@ -988,8 +991,10 @@ function filteredList(list) {
 
 function renderPracticeView() {
   const { list, st, kind } = currentData();
-  const shown = filteredList(list);
   const isP2 = kind === 'p2';
+  const cats = Array.from(new Set(list.map(t => t.cat || '我的题库')));
+  if (state.catFilter !== 'all' && !cats.includes(state.catFilter)) state.catFilter = 'all';
+  const shown = filteredList(list);
 
   /* 删掉自建主题等情况下索引可能越界，先夹回合法范围 */
   if (st.topic < 0 || st.topic >= list.length) {
@@ -1009,8 +1014,8 @@ function renderPracticeView() {
   const qTotal = isP2 ? list.length : list.reduce((n, t) => n + t.qs.length, 0);
   left.appendChild(el('div', 'panel-head',
     `<span class="panel-title">${isP2 ? '话题卡片' : '主题目录'}</span>
-     <span class="panel-hint">${list.length} 个主题 · ${qTotal} 题</span>
-     <button class="rand-btn" id="randBtn" type="button" title="随机抽一题开始练">随机一题</button>`));
+     <span class="panel-hint">${list.length} 主题 · ${cats.length} 类型 · ${qTotal} 题</span>
+     <button class="rand-btn" id="randBtn" type="button" title="按当前筛选随机抽一题">随机一题</button>`));
   const rb = left.querySelector('#randBtn');
   if (rb) rb.onclick = () => {
     /* 从当前搜索结果/状态筛选后的列表里抽，而不是无视筛选在全库里抽 */
@@ -1046,6 +1051,10 @@ function renderPracticeView() {
         <option value="part2" ${state.view === 'part2' ? 'selected' : ''}>Part 2</option>
         <option value="part3" ${state.view === 'part3' ? 'selected' : ''}>Part 3</option>
       </select>
+      <select id="catFilterSel" title="按类型筛选" aria-label="按类型筛选">
+        <option value="all" ${state.catFilter === 'all' ? 'selected' : ''}>全部类型（${cats.length}）</option>
+        ${cats.map(c => `<option value="${esc(c)}" ${state.catFilter === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+      </select>
       <select id="statusSel" title="按练习状态筛选" aria-label="按练习状态筛选">
         <option value="all" ${state.status === 'all' ? 'selected' : ''}>全部状态</option>
         <option value="fav" ${state.status === 'fav' ? 'selected' : ''}>★ 已收藏</option>
@@ -1070,7 +1079,7 @@ function renderPracticeView() {
     row.innerHTML = `
       <span class="topic-num">${String(idx + 1).padStart(2, '0')}</span>
       <span class="topic-body">
-        <span class="topic-name">${esc(t.name)}</span>
+        <span class="topic-name">${esc(t.name)} <em class="topic-cat">${esc(t.cat || '我的题库')}</em></span>
         <span class="topic-sub">${saved} / ${all} ${isP2 ? '篇' : '题'}已练习${t.en ? ' · ' + esc(t.en) : ''}</span>
       </span>
       <span class="tick ${done ? 'done' : part ? 'part' : ''}">${done ? '✓' : ''}</span>`;
@@ -1109,13 +1118,14 @@ function renderQPanel(topic, st) {
   const key = answerKey(topic.id, qi);
   const saved = hasAnswer(topic.id, qi);
   const html = sanitizeAnswerHTML(getAnswer(topic.id, qi));
+  const hasSample = !!(q.a && String(q.a).trim());
 
   const box = el('div');
   const past = HIST[key] || [];
   box.innerHTML = `
     <div class="answer-head">
-      <div class="answer-title">第 ${qi + 1} 题 · ${saved ? '英文答案' : '参考范文'}
-        <span>${esc(topic.name)}</span>${saved ? '' : '<span class="demo-tag">还没写自己的 · 点「编辑答案」改成你的</span>'}
+      <div class="answer-title">第 ${qi + 1} 题 · ${saved ? '英文答案' : (hasSample ? '参考范文' : '待练习')}
+        <span>${esc(topic.name)}</span>${saved ? '' : `<span class="demo-tag">${hasSample ? '还没写自己的 · 点「编辑答案」改成你的' : '暂无参考范文 · 点「编辑答案」写下你的回答'}</span>`}
         ${past.length ? `<button class="hist-tag hist-open" type="button" id="histOpenBtn" title="点击回看最近一次复盘">上次 ${Number(past[0].total).toFixed(1)} 分 · 共练 ${past.length} 次 · 回看</button>` : ''}
       </div>
       <div class="answer-tools">
@@ -1142,7 +1152,7 @@ function renderQPanel(topic, st) {
     </div>
 
     <div class="answer-foot">
-      <div class="left"><span>${saved ? '自动保存' : (state.editing ? '写完点右上角「完成编辑」' : '下面是范文')}</span><span id="wcLabel">${wordCount(saved ? html : (state.editing ? '' : q.a))} words</span></div>
+      <div class="left"><span>${saved ? '自动保存' : (state.editing ? '写完点右上角「完成编辑」' : (hasSample ? '下面是范文' : '写下你的回答开始练习'))}</span><span id="wcLabel">${wordCount(saved ? html : (state.editing || !hasSample ? '' : q.a))} words</span></div>
       <div>
         ${saved ? '<button class="btn ghost" id="clearBtn">清空本题</button>' : ''}
         <button class="btn ghost" id="prevQ" ${qi === 0 ? 'disabled' : ''}>← 上一题</button>
@@ -1156,10 +1166,14 @@ function renderQPanel(topic, st) {
     // 编辑时空白起手：范文只作参照，绝不自动当成用户答案
     at.innerHTML = saved ? html : '';
     if (!saved) at.dataset.placeholder = '在这里写下你自己的回答…';
+  } else if (saved) {
+    at.innerHTML = html;
+  } else if (hasSample) {
+    at.innerHTML = highlight(q.a).replace(/\n/g, '<br/><br/>');
   } else {
-    at.innerHTML = saved ? html : highlight(q.a).replace(/\n/g, '<br/><br/>');
+    at.innerHTML = '<div class="empty-sample">这道题还没有参考范文。点击右上角「编辑答案」写下你的回答，或点「开始练习」直接计时开口说。</div>';
   }
-  if (state.editing && !saved) {
+  if (state.editing && !saved && hasSample) {
     const ref = el('div');
     ref.className = 'sample-ref';
     ref.innerHTML = `<div class="sample-ref-head">参考范文 · 只作参照，不计入你的答案</div>
@@ -1208,7 +1222,11 @@ function renderQPanel(topic, st) {
       render();
     };
   }
-  $('#playBtn', box).onclick = () => speak(stripTags(saved ? html : q.a), null);
+  $('#playBtn', box).onclick = () => {
+    const read = stripTags(saved ? html : q.a).trim();
+    if (!read) { toast('这道题暂无参考范文，可以先写自己的答案再点听示范'); return; }
+    speak(read, null);
+  };
   $('#practiceBtn', box).onclick = () => openPractice({ topic, q, qi, sample: q.a });
   $('#favBtn', box).onclick = () => toggleFavorite(key);
   const histBtn = $('#histOpenBtn', box);
@@ -1279,11 +1297,12 @@ function renderPart2Panel(topic) {
   const saved = hasAnswer(topic.id, 0);
   const html = sanitizeAnswerHTML(getAnswer(topic.id, 0));
   const past = HIST[answerKey(topic.id, 0)] || [];
+  const hasSample = !!(topic.a && String(topic.a).trim());
 
   const box = el('div');
   box.innerHTML = `
     <div class="answer-head">
-      <div class="answer-title">话题卡 · ${saved ? '英文答案' : '参考范文'}<span>${esc(topic.name)}</span>${saved ? '' : '<span class="demo-tag">还没写自己的 · 点「编辑答案」改成你的</span>'}${past.length ? `<button class="hist-tag hist-open" type="button" id="histOpenBtn" title="点击回看最近一次复盘">上次 ${Number(past[0].total).toFixed(1)} 分 · 共练 ${past.length} 次 · 回看</button>` : ''}</div>
+      <div class="answer-title">话题卡 · ${saved ? '英文答案' : (hasSample ? '参考范文' : '待练习')}<span>${esc(topic.name)}</span>${saved ? '' : `<span class="demo-tag">${hasSample ? '还没写自己的 · 点「编辑答案」改成你的' : '暂无参考范文 · 点「编辑答案」写下你的回答'}</span>`}${past.length ? `<button class="hist-tag hist-open" type="button" id="histOpenBtn" title="点击回看最近一次复盘">上次 ${Number(past[0].total).toFixed(1)} 分 · 共练 ${past.length} 次 · 回看</button>` : ''}</div>
       <div class="answer-tools">
         <span class="saved-flag" id="savedFlag">${saved ? '✓ ' + savedLabel() : ''}</span>
         <button class="btn ghost fav-btn${FAV.has(answerKey(topic.id, 0)) ? ' on' : ''}" id="favBtn" type="button" title="加入重点题收藏">${FAV.has(answerKey(topic.id, 0)) ? '★ 已收藏' : '☆ 收藏'}</button>
@@ -1301,7 +1320,7 @@ function renderPart2Panel(topic) {
       <div class="answer-text" id="answerText" ${state.editing ? 'contenteditable="true" spellcheck="false"' : ''}></div>
     </div>
     <div class="answer-foot">
-      <div class="left"><span>${saved ? '自动保存' : '写完点右上角「完成编辑」'}</span><span id="wcLabel">${wordCount(saved ? html : (state.editing ? '' : topic.a))} words</span></div>
+      <div class="left"><span>${saved ? '自动保存' : '写完点右上角「完成编辑」'}</span><span id="wcLabel">${wordCount(saved ? html : (state.editing || !hasSample ? '' : topic.a))} words</span></div>
       <div>
         ${saved ? '<button class="btn ghost" id="clearBtn">清空本题</button>' : ''}
         建议说满 2 分钟 · 约 150–200 词
@@ -1313,15 +1332,27 @@ function renderPart2Panel(topic) {
     at.innerHTML = saved ? html : '';
     if (!saved) {
       at.dataset.placeholder = '在这里写下你自己的回答…';
-      const ref = el('div');
-      ref.className = 'sample-ref';
-      ref.innerHTML = `<div class="sample-ref-head">参考范文 · 只作参照，不计入你的答案</div>
-        <div class="sample-ref-body">${highlight(topic.a).replace(/\n/g, '<br/><br/>')}</div>`;
-      $('.answer-body', box).appendChild(ref);
+      if (hasSample) {
+        const ref = el('div');
+        ref.className = 'sample-ref';
+        ref.innerHTML = `<div class="sample-ref-head">参考范文 · 只作参照，不计入你的答案</div>
+          <div class="sample-ref-body">${highlight(topic.a).replace(/\n/g, '<br/><br/>')}</div>`;
+        $('.answer-body', box).appendChild(ref);
+      }
     }
-  } else at.innerHTML = (saved ? html : highlight(topic.a)).replace(/\n/g, '<br/><br/>');
+  } else if (saved) {
+    at.innerHTML = html;
+  } else if (hasSample) {
+    at.innerHTML = highlight(topic.a).replace(/\n/g, '<br/><br/>');
+  } else {
+    at.innerHTML = '<div class="empty-sample">这张话题卡还没有参考范文。点击右上角「编辑答案」写下你的提纲或答案，或点「开始练习」直接开口说。</div>';
+  }
 
-  $('#playBtn', box).onclick = () => speak(stripTags(saved ? html : topic.a), null);
+  $('#playBtn', box).onclick = () => {
+    const read = stripTags(saved ? html : topic.a).trim();
+    if (!read) { toast('这张话题卡暂无参考范文，可以先写自己的答案再点听示范'); return; }
+    speak(read, null);
+  };
   const pc = $('#clearBtn', box);
   if (pc) {
     let armed = false, tm = null;
@@ -1658,10 +1689,11 @@ function renderPracticeModal() {
           <h4>改写成可背版本</h4>
           <div class="sample-box">${esc(r.rewrite)}</div>
         </div>` : ''}
+        ${p.sample && String(p.sample).trim() ? `
         <div class="report-block">
           <h4>示范答案</h4>
           <div class="sample-box">${esc(p.sample)}</div>
-        </div>
+        </div>` : ''}
         ${hist.length > 1 ? `
         <div class="report-block">
           <h4>这道题练过 ${hist.length} 次<span class="hist-tip">点分数可以回看那一次复盘</span></h4>
@@ -2421,7 +2453,7 @@ function mergeBankTopics(list) {
     const part = Number(t.part);
     const arr = part === 1 ? PART1 : part === 2 ? PART2 : PART3;
     if (!arr || arr.some(x => x.id === t._id)) return;
-    const topic = { id: t._id, name: t.name, en: t.en || '', part, custom: true };
+    const topic = { id: t._id, name: t.name, en: t.en || '', part, custom: true, cat: t.cat || '我的题库', cat_en: t.cat_en || 'My Topics' };
     if (part === 2) {
       topic.cue = t.cue || t.name;
       topic.bullets = t.bullets || [];
@@ -2510,12 +2542,14 @@ function renderSettings() {
 
       <div class="ai-foot" style="margin-top:18px">
         <button class="ai-btn primary" id="setSave" type="button">保存设置</button>
+        <button class="ai-btn" id="onboardBtn" type="button">新手引导</button>
         <span class="ai-status" id="setStatus"></span>
       </div>
     </div>`;
 
   const $s = id => document.getElementById(id);
   $s('setClose').onclick = closeSettings;
+  $s('onboardBtn').onclick = () => { closeSettings(); openOnboarding(); };
 
   const status = (t, tone) => {
     const n = $s('setStatus');
@@ -2657,6 +2691,7 @@ function openMenu() {
       <button class="menu-item" data-act="ai" type="button">模型与密钥<span>${API.llm ? '已接入' : '还没填 Key'}</span></button>
       <button class="menu-item" data-act="user" type="button">切换 / 新建用户<span>各记各的</span></button>
       <button class="menu-item" data-act="export" type="button">导出全部答案<span>.txt</span></button>
+      <button class="menu-item" data-act="onboard" type="button">新手引导<span>一步一步教你怎么用</span></button>
     </div>`;
   document.getElementById('menuOverlay').classList.add('show');
   document.getElementById('menuClose').onclick = closeMenu;
@@ -2669,6 +2704,7 @@ function openMenu() {
       if (act === 'ai') openAI();
       if (act === 'user') showLogin();
       if (act === 'export') exportAllAnswers();
+      if (act === 'onboard') openOnboarding();
     };
   });
 }
@@ -2713,7 +2749,7 @@ function renderBank() {
             <span class="bk-name">${esc(t.name)}</span>
             <span class="bk-count">${(t.qs || []).length} ${Number(t.part) === 2 ? '篇' : '题'}</span>
             <button class="ai-btn bk-del" data-id="${t.id}" type="button">删除</button>
-          </div>`).join('') : '<div class="hint">还没有导入过，内置的 89 道题不受影响。</div>'}
+          </div>`).join('') : '<div class="hint">还没有导入过，内置题库不受影响。</div>'}
       </div>
     </div>`;
 
@@ -2851,6 +2887,7 @@ document.addEventListener('click', (e) => {
     document.getElementById('guide').classList.add('hide');
     localStorage.setItem('manshuo.guide', '1');
   }
+  if (e.target.closest('#guideOpen')) openOnboarding();
 });
 /* 搜索：防抖 150ms，中文输入法合成期间不重绘，避免打断拼音输入 */
 let searchTimer = null;
@@ -2886,6 +2923,7 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', (e) => {
   if (e.target.id === 'statusSel') { state.status = e.target.value; render(); }
+  if (e.target.id === 'catFilterSel') { state.catFilter = e.target.value; render(); }
   if (e.target.id === 'catSel') {
     state.view = e.target.value;
     state.editing = false;
@@ -2895,7 +2933,113 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closePractice();
+  if (e.key === 'Escape' && document.getElementById('onboardOverlay')?.classList.contains('show')) closeOnboarding();
 });
+
+/* ---------------- 新手引导（一步一步） ---------------- */
+const ONBOARD_STEPS = [
+  {
+    icon: '🎙️', title: '欢迎来到「慢慢说」',
+    desc: '这是一个装在你电脑上的雅思口语练习站：按真实考试节奏开口说、录音转写、复盘打分，还能看到自己的学习进度。',
+    tips: [
+      '题库已内置 <b>45 个类型 · 500+ 主题 · 11,000+ 道口语题</b>（Part 1 / 2 / 3）',
+      '所有答案、录音和 API Key 都只存在你的电脑里，不上传云端',
+      '跟着接下来 5 步走一遍，2 分钟就能学会；之后随时可在「我的设置 → 新手引导」重看',
+    ],
+  },
+  {
+    icon: '📚', title: '第 1 步 · 选一个话题',
+    desc: '在左侧目录选择 Part 1 / Part 2 / Part 3 和你想练的话题。右侧会显示题目、答题逻辑和参考范文。',
+    tips: [
+      '上方下拉框可以按 <b>类型</b> 筛选（如饮食、旅行、科技、教育…）或只看「未练习 / 已收藏」',
+      '搜索框可以搜话题、题目，甚至搜你写过的答案内容',
+      '不知道练什么就点「随机一题」；点「☆ 收藏」把重点题标起来',
+    ],
+  },
+  {
+    icon: '🎤', title: '第 2 步 · 像考试一样开口说',
+    desc: '点右侧「开始练习」：先进入准备时间，再自动开始计时录音；时间到会自动停下。',
+    tips: [
+      'Part 1 / 3：准备 15 秒，作答 45 秒；Part 2：准备 60 秒，作答 120 秒',
+      '准备好了可以点「准备好了，现在开始」提前进入作答',
+      '不想录音？点「跳过录音，直接复盘」，把你说的写下来也能评分',
+      '小技巧：倒计时最后 5 秒和结束会有提示音；练习窗口里按 <b>空格 / 回车</b> 可快捷开始或结束',
+    ],
+  },
+  {
+    icon: '📝', title: '第 3 步 · 生成复盘，看看怎么改',
+    desc: '说完之后检查语音转写（或自己打字），点「生成复盘」查看 9 分制总分、四项分数、亮点和改进建议。',
+    tips: [
+      '没配 AI 也能用：默认用本地规则评分；在「模型与密钥」里填自己的 Key 可切换成 AI 点评',
+      '点「存为我的答案」把这次说的存下来；平时点「编辑答案」可直接修改，答案会自动保存',
+      '报告底部的历史分数可以点击回看，还能回听当时录音、导出复盘 .txt',
+    ],
+  },
+  {
+    icon: '📈', title: '第 4 步 · 打卡、设置与更多',
+    desc: '顶部会记录你的今日目标、连续打卡、平均分和最近 7 天练习趋势，每天练一点就看得到进步。',
+    tips: [
+      '左下角「我的设置」：填写考试日期、目标分、每日目标，也可以关闭提示音或重新看这份引导',
+      '左下角「模型与密钥」：可选接入 DeepSeek / 豆包 / 通义 / OpenAI（不接也能用）',
+      '左下角「我的题库」：可导入自己的 JSON 题目；「我的设置」里还能导出备份（含完整复盘和收藏）',
+    ],
+  },
+  {
+    icon: '🚀', title: '准备好了吗？',
+    desc: '现在可以开始你的第一道题了！别怕说错，先开口说满 30 秒，再根据复盘改一句，就是进步。',
+    tips: [
+      '建议先把「我的设置」里的考试日期和每日目标填好',
+      '每天 3 道题，坚持一周就能看到连续打卡和分数的变化',
+      '想再看这份引导：左下角「我的设置」→「新手引导」',
+    ],
+  },
+];
+let onboardStep = 0;
+function onboardKey() { return scopedKey('manshuo.onboard.v1'); }
+function openOnboarding() {
+  onboardStep = 0;
+  renderOnboarding();
+  document.getElementById('onboardOverlay').classList.add('show');
+}
+function closeOnboarding() {
+  try { localStorage.setItem(onboardKey(), '1'); localStorage.setItem('manshuo.guide', '1'); } catch (e) {}
+  document.getElementById('onboardOverlay').classList.remove('show');
+  const g = document.getElementById('guide');
+  if (g) g.classList.add('hide');
+}
+function renderOnboarding() {
+  const card = document.getElementById('onboardCard');
+  if (!card) return;
+  const step = ONBOARD_STEPS[onboardStep];
+  const last = onboardStep === ONBOARD_STEPS.length - 1;
+  card.innerHTML = `
+    <div class="onboard-top">
+      <span class="onboard-badge">新手引导</span>
+      <button class="modal-close" id="obClose" type="button" aria-label="关闭引导">×</button>
+    </div>
+    <div class="onboard-dots">${ONBOARD_STEPS.map((_, i) => `<i class="${i === onboardStep ? 'on' : i < onboardStep ? 'done' : ''}"></i>`).join('')}</div>
+    <div class="onboard-hero">${step.icon}</div>
+    <div class="onboard-kicker">第 ${onboardStep + 1} 步 / 共 ${ONBOARD_STEPS.length} 步</div>
+    <h2 class="onboard-title">${esc(step.title)}</h2>
+    <p class="onboard-desc">${esc(step.desc)}</p>
+    <div class="onboard-tips">${step.tips.map((t, i) => `<div class="onboard-tip"><b>${i + 1}</b><span>${t}</span></div>`).join('')}</div>
+    <div class="onboard-actions">
+      <button class="btn ghost" id="obSkip" type="button">跳过引导</button>
+      <div class="onboard-next">
+        ${onboardStep > 0 ? '<button class="btn ghost" id="obPrev" type="button">← 上一步</button>' : ''}
+        <button class="btn primary" id="obNext" type="button">${last ? '开始使用 🚀' : '下一步 →'}</button>
+      </div>
+    </div>`;
+  document.getElementById('obClose').onclick = closeOnboarding;
+  document.getElementById('obSkip').onclick = closeOnboarding;
+  const prev = document.getElementById('obPrev');
+  if (prev) prev.onclick = () => { onboardStep = Math.max(0, onboardStep - 1); renderOnboarding(); };
+  document.getElementById('obNext').onclick = () => {
+    if (last) { closeOnboarding(); return; }
+    onboardStep = Math.min(ONBOARD_STEPS.length - 1, onboardStep + 1);
+    renderOnboarding();
+  };
+}
 
 /* ---------------- 启动 ---------------- */
 (async function start() {
@@ -2909,5 +3053,9 @@ document.addEventListener('keydown', (e) => {
   if (location.hash === '#set') openSettings();
   if (location.hash === '#bank') openBank();
   if (API.on && !API.llm) console.info('[慢慢说] 后端已连接，但还没填 API Key，复盘使用本地规则引擎');
+  /* 第一次进入的新用户自动打开分步新手引导 */
+  if (API.on && ME && localStorage.getItem(onboardKey()) !== '1') {
+    setTimeout(() => { if (!practiceState) openOnboarding(); }, 500);
+  }
 })();
 

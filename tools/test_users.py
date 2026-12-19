@@ -58,7 +58,7 @@ s, d = call("GET", "/api/state", uid=A)
 check("A 初始 0 条答案", len(d.get("answers", {})) == 0, list(d.get("answers", {}))[:3])
 s, d = call("GET", "/api/stats", uid=A)
 tot = sum(d[f"part{p}"]["questions"] for p in (1, 2, 3))
-check("A 题库共享 89 题、答过 0 题", tot == 89 and sum(d[f"part{p}"]["answered"] for p in (1, 2, 3)) == 0, d)
+check("A 题库共享 11000+ 题、答过 0 题", tot >= 10000 and sum(d[f"part{p}"]["answered"] for p in (1, 2, 3)) == 0, d)
 
 print("== 写答案 + 隔离 ==")
 qid = "p1-01#1"

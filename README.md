@@ -11,7 +11,7 @@
 [![Vanilla JS](https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?logo=javascript&logoColor=black)](#-技术架构)
 [![Local First](https://img.shields.io/badge/Local--First-Offline%20Ready-7C8A66)](#-隐私与安全)
 [![Tests](https://img.shields.io/badge/Tests-212%20passed-brightgreen)](#-测试与质量保障)
-[![Version](https://img.shields.io/badge/Version-v1.5.0-B4795C)]()
+[![Version](https://img.shields.io/badge/Version-v1.6.0-B4795C)]()
 
 [✨ 功能亮点](#-功能亮点) · [🚀 快速开始](#-快速开始) · [🏗️ 技术架构](#-技术架构) · [📖 接口与数据表](#-接口说明) · [🧪 测试](#-测试与质量保障) · [🗺️ 后续计划](#-优化清单与路线图)
 
@@ -23,11 +23,17 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/practice.png" alt="练习主界面：题库、范文、学习进度与 7 天趋势" /></td>
+    <td colspan="2" align="center"><img src="docs/screenshots/onboarding.png" alt="新手引导：6 步教会你怎么用" width="82%" /></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><sub>新手引导 · 第一次打开自动出现，一步一步教你怎么选话题、开口练、看复盘</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/practice.png" alt="练习主界面：45 类题库、类型筛选、学习进度与 7 天趋势" /></td>
     <td width="50%"><img src="docs/screenshots/review.png" alt="复盘报告：9 分制总分、四维分项、点评与历史记录" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>练习主界面 · 题库 / 今日目标 / 近 7 天趋势 / 我的答案</sub></td>
+    <td align="center"><sub>练习主界面 · 45 类大题库 / 类型筛选 / 今日目标 / 近 7 天趋势</sub></td>
     <td align="center"><sub>复盘报告 · 分项评分 / 具体建议 / 历史回看 / 导出 txt</sub></td>
   </tr>
 </table>
@@ -39,7 +45,9 @@
 ## ✨ 功能亮点
 
 ### 🗣️ 像考试一样练
-- **Part 1 / 2 / 3 内置题库**：38 个主题 / 89 道题，含参考范文与答题逻辑；Part 2 话题卡（cue + bullets）。
+- **超大内置题库**：**45 个类型 · 538 个主题 · 11,469 道口语题**（Part 1：178 主题 / 5,654 题；Part 2：192 张话题卡；Part 3：168 主题 / 5,623 题），围绕剑桥雅思口语常见话题类型原创编排，含经典高频题参考范文与答题逻辑，Part 2 话题卡（cue + bullets）。
+- **类型分类筛选**：每个主题带类型标签（日常生活、学习与工作、旅行与假期、科技与网络、环境与可持续、教育与学习…），可按类型下拉筛选，也能搜索话题、题目或我的答案。
+- **新手引导（6 步）**：第一次进入自动弹出分步引导——选话题 → 开口计时 → 看复盘 → 收藏与设置 → 开始第一题；可跳过，也能随时在「我的设置 / 菜单 → 新手引导」重看。
 - **真实考试节奏**：Part 1/3 准备 15 秒、作答 45 秒；Part 2 准备 60 秒、作答 120 秒，倒计时结束自动停。
 - **倒计时提示音**：开始作答、最后 5 秒、结束时轻提示音，可在「我的设置」关闭。
 - **键盘快捷键**：练习浮层内 `空格 / 回车` 开始、切换作答、结束；输入框内不误触发。
@@ -72,6 +80,7 @@
 - **完整备份 v3**：恢复完整复盘细节、去重不刷屏、兼容旧版轻量备份；自动剥离旧录音 id，防止串到别人。
 - **每日自动备份**：每天首次启动自动热备份到 `data/backups/app_auto_YYYYMMDD.db`，保留最近 20 份。
 - **内置题库增量同步**：`seed.json` 变化时自动重载内置题，同 id 的答案/复盘/录音保留，被删题目孤儿数据自动清理。
+- **题库可扩展**：改 `tools/build_bank.mjs` 里的分类/主题/模板后运行 `node tools/build_bank.mjs && node tools/export_seed.mjs`，再重启服务即可自动同步；`web/data.js` 与 `server/seed.json` 均已同步为 11,469 题。
 
 ### 🛡️ 安全与省心细节
 - **访问口令（可选）**：`.env` 设置 `ACCESS_TOKEN` 后，除健康检查外的接口全部校验口令，前端会弹出输入页。
@@ -217,6 +226,8 @@ speaking-site/
 │  ├─ config.py  textutil.py  seed.json  __init__.py
 ├─ tools/
 │  ├─ bootstrap.py  launch.py  backup.py  pack.py  export_seed.mjs
+│  ├─ build_bank.mjs          ← 默认大题库生成器（node tools/build_bank.mjs）
+│  ├─ seed_core.json          ← 经典核心题（NOTES / EXPRESSIONS / 原 38 主题）
 │  ├─ run_tests.py            ← 隔离回归入口
 │  └─ test_*.py               ← 各专项自动化测试
 └─ data/                      ← 运行后生成，不纳入 Git
@@ -409,6 +420,8 @@ speaking-site/
 - `754aa6b` 星标收藏与筛选
 - `736b14f` 备份恢复纳入收藏
 - `ce9fa87` v1.5.0 文档同步
+- `8d4bd5b` README 美化 + 新界面截图 + 仓库公开安全整理
+- `v1.6.0` 默认题库扩充到 45 类 / 538 主题 / 11,469 题（含类型筛选、无范文兜底）+ 6 步新手引导 + 界面美化
 
 </details>
 
