@@ -13,6 +13,7 @@ data/audio/*
 data/backups/*
 data/models/*
 data/*.log
+data/*.png
 *.log
 
 # 编辑器 / 系统
