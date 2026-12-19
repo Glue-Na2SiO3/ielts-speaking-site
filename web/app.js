@@ -1005,10 +1005,16 @@ function renderStats() {
         <span class="today-cta-ic">▶</span>
         <span class="today-cta-tx"><b>今日一练</b><small>${dp.undone ? `${esc(dp.label)} · ${dp.undone} 题待练` : `${esc(dp.label)} · 随机复习`}</small></span>
       </button>
-      <div class="today-cell"><div class="k">今天已练</div><div class="v">${ts.practiced}${ts.goal ? ' / ' + ts.goal : ''} 题</div></div>
+      <button class="today-cell today-link" id="todayDoneBtn" type="button" title="看看今天练了哪几道题，点一条就能跳回去">
+        <div class="k">今天已练<i class="today-link-tip">清单↗</i></div>
+        <div class="v">${ts.practiced}${ts.goal ? ' / ' + ts.goal : ''} 题</div>
+      </button>
       <div class="today-cell"><div class="k">今日复盘</div><div class="v">${ts.reviews} 次</div></div>
       <div class="today-cell"><div class="k">连续打卡</div><div class="v">${ts.streak} 天</div></div>
-      <div class="today-cell"><div class="k">平均分</div><div class="v">${ts.avg != null ? ts.avg.toFixed(1) : '—'}</div></div>
+      <button class="today-cell today-link" id="avgReportBtn" type="button" title="打开学习报告：四维能力、成绩走势、最该重练的题">
+        <div class="k">平均分<i class="today-link-tip">报告↗</i></div>
+        <div class="v">${ts.avg != null ? ts.avg.toFixed(1) : '—'}</div>
+      </button>
       <div class="today-cell"><div class="k">上次练习</div><div class="v">${esc(fmtLastPractice(ts.last))}</div></div>
       ${ts.week.length ? `
       <div class="week-trend">
@@ -1040,6 +1046,348 @@ function renderStats() {
   if (todayBtn) todayBtn.onclick = () => runDailyPractice();
   const goalSel = box.querySelector('#goalQuick');
   if (goalSel) goalSel.onchange = () => setDailyGoal(Number(goalSel.value));
+  const doneBtn = box.querySelector('#todayDoneBtn');
+  if (doneBtn) doneBtn.onclick = () => openTodaySheet();
+  const avgBtn = box.querySelector('#avgReportBtn');
+  if (avgBtn) avgBtn.onclick = () => openProgressSheet();
+  const strip = box.querySelector('.today-strip');
+  if (strip && goalReached) strip.classList.add('goal-done');
+  maybeCelebrateToday(ts);
+}
+
+/* 达成每日任务时轻轻庆祝一下：每个目标每天只弹一次（刷新不重复打扰） */
+function maybeCelebrateToday(ts) {
+  if (!(ts && ts.goal > 0 && ts.practiced >= ts.goal)) return;
+  let key = '';
+  try {
+    key = scopedKey('manshuo.celebrated') + '.' + localDateKey() + '.' + ts.goal;
+    if (localStorage.getItem(key)) return;
+    localStorage.setItem(key, '1');
+  } catch (e) { return; }
+  setTimeout(() => toast(`🎉 今日任务达成：已经练了 ${ts.practiced} 题 / 目标 ${ts.goal} 题，明天继续保持！`), 380);
+}
+
+/* ---------------- 今日已练清单 / 学习报告（点首页「今天已练」「平均分」打开） ---------------- */
+/* 按题目 id 找到它所在的分类、主题、题号（内置题 p1-xx#0 和自建题 u{uid}c{part}-xx#0 都可以） */
+function locateQuestion(qid) {
+  const s = String(qid || '');
+  const cut = s.lastIndexOf('#');
+  const tid = cut >= 0 ? s.slice(0, cut) : s;
+  const qi = Math.max(0, Number(cut >= 0 ? s.slice(cut + 1) : 0) || 0);
+  const groups = [['part1', 1, PART1], ['part2', 2, PART2], ['part3', 3, PART3]];
+  for (const [view, part, list] of groups) {
+    const idx = list.findIndex(t => t.id === tid);
+    if (idx >= 0) {
+      const topic = list[idx];
+      const maxQi = part === 2 ? 0 : Math.max(0, (topic.qs || []).length - 1);
+      return { view, part, list, idx, topic, qi: Math.min(qi, maxQi) };
+    }
+  }
+  return null;
+}
+
+function jumpToQuestion(qid) {
+  const loc = locateQuestion(qid);
+  if (!loc) { toast('这道题已经不在题库里了'); return false; }
+  stopSpeak(true);
+  state.view = loc.view;
+  const st = loc.view === 'part1' ? state.p1 : loc.view === 'part2' ? state.p2 : state.p3;
+  st.topic = loc.idx;
+  if (loc.part !== 2) st.qi = loc.qi;
+  state.catFilter = 'all';
+  state.search = '';
+  state.status = 'all';
+  state.editing = false;
+  closeReportSheet();
+  render();
+  savePos();
+  return true;
+}
+
+function questionBrief(qid) {
+  const loc = locateQuestion(qid);
+  if (!loc) return null;
+  const { topic, part, qi } = loc;
+  const q = part === 2 ? null : (topic.qs || [])[qi];
+  return {
+    loc,
+    part,
+    partLabel: `${PART_META['part' + part].icon} ${navName('part' + part)}`,
+    topic: topic.name,
+    ask: part === 2 ? topic.cue : (q ? q.zh : topic.name),
+    en: part === 2 ? (topic.en || '') : (q ? (q.en || '') : ''),
+  };
+}
+
+/* 今天练过的题：在线用服务端 today_items，离线从本机历史里算 */
+function todayItemsList() {
+  const hasServer = API.on && SERVER_STATS && Array.isArray(SERVER_STATS.today_items);
+  if (hasServer) {
+    return SERVER_STATS.today_items.map(x => ({ qid: x.question_id, total: x.total, reviews: Number(x.reviews) || 1, at: x.created_at }));
+  }
+  const key = localDateKey();
+  const map = {};
+  Object.keys(HIST).forEach(qid => {
+    const list = (HIST[qid] || []).filter(r => r.created_at && localDateKey(new Date(r.created_at)) === key);
+    if (!list.length) return;
+    let latest = list[0];
+    list.forEach(r => { if (String(r.created_at || '') >= String(latest.created_at || '')) latest = r; });
+    map[qid] = { qid, total: latest.total, reviews: list.length, at: latest.created_at };
+  });
+  return Object.values(map).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+}
+
+function closeReportSheet() {
+  const ov = document.getElementById('sheetOverlay');
+  if (ov) ov.classList.remove('show');
+  stopSpeak(true);
+}
+
+function sheetShell(title, badge, inner) {
+  const box = document.getElementById('sheetModal');
+  if (!box) return null;
+  box.innerHTML = `
+    <div class="modal-head">
+      <span class="modal-title">${title}${badge ? `<span class="ai-badge-cur">${esc(badge)}</span>` : ''}</span>
+      <button class="modal-close" id="sheetClose" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="ai-body sheet-body">${inner}</div>`;
+  document.getElementById('sheetOverlay').classList.add('show');
+  const c = document.getElementById('sheetClose');
+  if (c) c.onclick = closeReportSheet;
+  return box;
+}
+
+function openTodaySheet() {
+  stopSpeak(true);
+  const ts = todayStats();
+  const items = todayItemsList();
+  const target = ts.goal > 0 ? ts.goal : Math.max(items.length, 1);
+  const pctDone = Math.min(100, Math.round(items.length / target * 100));
+  const head = `
+    <p class="ai-lead">今天已经练了 <b>${items.length}</b> 题${ts.goal ? ` / 目标 ${ts.goal} 题` : ''}${ts.goal && items.length >= ts.goal ? ' · 已达成 ✓' : (ts.goal ? ` · 还差 ${Math.max(0, ts.goal - items.length)} 题` : '')}。同一道题今天多次复盘只算 1 题，这里显示今天最后一次的分数；点任意一条就能跳回那道题再练一遍。</p>
+    <div class="sheet-progress"><i style="width:${pctDone}%"></i></div>`;
+  let body;
+  if (!items.length) {
+    body = `<div class="sheet-empty">
+      <div class="sheet-empty-ic">🌱</div>
+      <b>今天还没开始练</b>
+      <p>关掉这里，点今日条上的「▶ 今日一练」随机来一题，或者从左边目录挑一道开始。</p>
+    </div>`;
+  } else {
+    body = `<div class="tl-list">${items.map((it, i) => {
+      const b = questionBrief(it.qid);
+      const score = it.total != null ? Number(it.total).toFixed(1) : '—';
+      const when = fmtLastPractice(it.at);
+      if (!b) {
+        return `<div class="tl-row dead"><span class="tl-idx">${i + 1}</span><div class="tl-main"><b>题目已不在题库里</b><small>${esc(it.qid)}</small></div><span class="tl-score">${score}</span></div>`;
+      }
+      return `<button class="tl-row" type="button" data-qid="${esc(it.qid)}" title="点一下跳到这道题">
+        <span class="tl-idx">${i + 1}</span>
+        <div class="tl-main">
+          <span class="tl-tags"><em class="tl-part" data-part="part${b.part}">${esc(b.partLabel)}</em><span>${esc(b.topic)}</span></span>
+          <b>${esc(b.ask)}</b>
+          <small>${esc(b.en || '')}</small>
+        </div>
+        <span class="tl-meta"><b class="tl-score">${score}</b><small>${it.reviews > 1 ? `今天复盘 ${it.reviews} 次` : '今天 1 次'} · ${esc(when)}</small></span>
+        <span class="tl-go">去重练 →</span>
+      </button>`;
+    }).join('')}</div>`;
+  }
+  const box = sheetShell('今日已练清单', `${items.length}${ts.goal ? ' / ' + ts.goal : ''} 题`, head + body);
+  if (!box) return;
+  box.querySelectorAll('.tl-row[data-qid]').forEach(btn => {
+    btn.onclick = () => { if (jumpToQuestion(btn.dataset.qid)) toast('已定位到今天练过的这道题'); };
+  });
+}
+
+const DIM_TIPS = {
+  fluency: '把答案说成 2–3 句连贯的小段落，少用 um / like 填充；卡住时用半秒停顿代替。',
+  lexical: '每个话题准备 3 个地道搭配；复盘时把 good / very 换成更具体的词。',
+  grammar: '练 2–3 个拿手的复合句（because / which / if…），先保证说对，再追求复杂。',
+  structure: '先给直接回答，再补一个具体细节或例子，最后用一句感受收束；Part 3 再加一句让步。'
+};
+function dimInfo(name) {
+  const low = String(name || '').toLowerCase();
+  let key = '';
+  if (low.includes('fluency')) key = 'fluency';
+  else if (low.includes('lexical')) key = 'lexical';
+  else if (low.includes('grammar')) key = 'grammar';
+  else if (low.includes('structure')) key = 'structure';
+  return {
+    key,
+    short: String(name || '').split(/\s+/)[0] || String(name || ''),
+    en: key ? key.charAt(0).toUpperCase() + key.slice(1) : '',
+    tip: DIM_TIPS[key] || '继续按现在的方法练，保持手感。'
+  };
+}
+
+/* 离线模式下的简化版学习报告（只有本机缓存的历史总分） */
+function buildLocalProgress() {
+  const rows = [];
+  Object.keys(HIST).forEach(qid => (HIST[qid] || []).forEach(r => rows.push({ qid, total: r.total, created_at: r.created_at })));
+  rows.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  const graded = rows.filter(r => r.total != null && isFinite(Number(r.total)));
+  const totals = graded.map(r => Number(r.total));
+  const byPart = { 1: [], 2: [], 3: [] };
+  const latest = {};
+  graded.forEach(r => {
+    const m = String(r.qid).match(/^(?:p|u\d+c)([123])-/);
+    const part = m ? Number(m[1]) : 0;
+    if (byPart[part]) byPart[part].push(Number(r.total));
+    if (!latest[r.qid] || String(r.created_at || '') >= String(latest[r.qid].created_at || '')) latest[r.qid] = r;
+  });
+  const tgt = Number(PROF.target_band) || 0;
+  const cutoff = tgt > 0 ? tgt : 6.5;
+  const weakAll = Object.values(latest)
+    .map(r => ({ question_id: r.qid, total: Number(r.total), created_at: r.created_at, part: 0, gap: Math.round(Math.max(0, cutoff - Number(r.total)) * 10) / 10 }))
+    .sort((a, b) => a.total - b.total || String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  const weak = weakAll.filter(w => w.total < cutoff).slice(0, 10);
+  if (weak.length < 5) {
+    const seen = new Set(weak.map(w => w.question_id));
+    weakAll.forEach(w => { if (weak.length < 5 && !seen.has(w.question_id)) { weak.push(w); seen.add(w.question_id); } });
+  }
+  const avg = (arr) => (arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length * 10) / 10 : null);
+  return {
+    reviews: rows.length, graded: graded.length,
+    avg_total: avg(totals), best_total: totals.length ? Math.max(...totals) : null,
+    target_band: tgt || null, dims: [], weakest_dim: null,
+    trend: graded.slice(-12).map(r => ({ total: Number(r.total), created_at: r.created_at, question_id: r.qid })),
+    by_part: [1, 2, 3].map(p => ({ part: p, reviews: byPart[p].length, avg: avg(byPart[p]) })),
+    weak: weak.slice(0, 10), weak_cutoff: cutoff, practiced: Object.keys(latest).length,
+  };
+}
+
+function openProgressSheet() {
+  stopSpeak(true);
+  sheetShell('📊 学习报告', '正在统计…', '<div class="sheet-empty"><div class="sheet-empty-ic">⏳</div><b>正在整理你的练习记录…</b></div>');
+  if (!API.on) { renderProgressSheet(buildLocalProgress(), true); return; }
+  apiGet('/api/progress')
+    .then(d => renderProgressSheet(d || buildLocalProgress(), false))
+    .catch(() => renderProgressSheet(buildLocalProgress(), true));
+}
+
+function renderProgressSheet(data, offline) {
+  const ts = todayStats();
+  const avg = data.avg_total != null ? Number(data.avg_total).toFixed(1) : '—';
+  const best = data.best_total != null ? Number(data.best_total).toFixed(1) : '—';
+  const tgtN = data.target_band != null ? Number(data.target_band) : (Number(PROF.target_band) || 0);
+  const dims = Array.isArray(data.dims) ? data.dims : [];
+  const weakest = dims.length ? dims.reduce((a, b) => (Number(b.score) < Number(a.score) ? b : a)) : null;
+  const wInfo = weakest ? dimInfo(weakest.name) : null;
+  const trend = Array.isArray(data.trend) ? data.trend : [];
+  const trendMin = trend.length ? Math.min(...trend.map(t => Number(t.total) || 0)) : 0;
+  const trendTopRaw = Math.max(...trend.map(t => Number(t.total) || 0), tgtN || 0);
+  const trendTop = Math.min(9, Math.max(6.5, Math.ceil((trendTopRaw + 0.2) * 2) / 2));
+  const trendBase = Math.max(0, Math.min(5.5, trendMin - 1));
+  const parts = Array.isArray(data.by_part) ? data.by_part : [];
+  const weak = Array.isArray(data.weak) ? data.weak : [];
+  const doneToday = ts.goal > 0 && ts.practiced >= ts.goal;
+
+  let html = `
+    <div class="rp-hero">
+      <div class="rp-stat"><small>平均分</small><b>${avg}</b><em>${tgtN ? '目标 ' + Number(tgtN).toFixed(1) : '未设目标分'}</em></div>
+      <div class="rp-stat"><small>最高分</small><b>${best}</b><em>共 ${Number(data.practiced) || 0} 道题</em></div>
+      <div class="rp-stat"><small>连续打卡</small><b>${ts.streak}</b><em>天</em></div>
+      <div class="rp-stat"><small>今日任务</small><b>${ts.practiced}${ts.goal ? '/' + ts.goal : ''}</b><em>${doneToday ? '已达成 🎉' : (ts.goal ? '还差 ' + Math.max(0, ts.goal - ts.practiced) + ' 题' : '未设目标')}</em></div>
+    </div>
+    ${offline ? '<div class="rp-note">现在按本机缓存的历史记录统计（离线或后端没连上时没有四维分项）。</div>' : ''}`;
+
+  if (!data.reviews) {
+    html += `<div class="sheet-empty">
+      <div class="sheet-empty-ic">📝</div>
+      <b>还没有复盘记录</b>
+      <p>练完一题并点「生成复盘」后，这里会出现四维能力、成绩走势和最该重练的题。</p>
+    </div>`;
+  } else {
+    if (dims.length) {
+      html += `<div class="rp-sec">
+        <div class="rp-sec-head"><h5>四项能力平均分</h5><span>最弱项：${esc(wInfo.short)} ${Number(weakest.score).toFixed(1)} 分</span></div>
+        <div class="rp-dims">
+          ${dims.map(d => {
+            const inf = dimInfo(d.name);
+            const weakCls = weakest && d.name === weakest.name ? ' weak' : '';
+            return `<div class="rp-dim${weakCls}">
+              <div class="rp-dim-top"><b>${esc(inf.short)}</b><small>${esc(inf.en)}</small><em>${Number(d.score).toFixed(1)}</em></div>
+              <div class="rp-dim-bar"><i style="width:${Math.min(100, Math.max(2, Number(d.score) / 9 * 100))}%"></i></div>
+            </div>`;
+          }).join('')}
+        </div>
+        ${wInfo ? `<div class="rp-tip"><b>下一步优先补 ${esc(wInfo.short)}：</b>${esc(wInfo.tip)}</div>` : ''}
+      </div>`;
+    }
+    if (trend.length) {
+      html += `<div class="rp-sec">
+        <div class="rp-sec-head"><h5>最近 ${trend.length} 次成绩走势</h5><span>${tgtN ? `目标线 ${Number(tgtN).toFixed(1)} 分` : ''}</span></div>
+        <div class="rp-trend">
+          ${trend.map(t => {
+            const v = Number(t.total) || 0;
+            const h = Math.max(8, Math.min(100, Math.round(Math.max(0, v - trendBase) / Math.max(0.5, trendTop - trendBase) * 100)));
+            const hit = tgtN && v >= tgtN;
+            const d = t.created_at ? new Date(t.created_at) : null;
+            const lbl = d && !isNaN(d) ? `${d.getMonth() + 1}/${d.getDate()}` : '';
+            return `<div class="rp-bar${hit ? ' hit' : ''}" title="${esc(lbl)} · ${v.toFixed(1)} 分${hit ? ' · 已达目标' : ''}"><em>${v.toFixed(1)}</em><div class="rp-bar-col"><i style="height:${h}%"></i></div><span>${esc(lbl)}</span></div>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }
+    if (parts.some(p => p.reviews)) {
+      html += `<div class="rp-sec">
+        <div class="rp-sec-head"><h5>三个部分各自平均</h5><span>点一个部分直接切过去练</span></div>
+        <div class="rp-parts">
+          ${parts.map(p => {
+            const m = PART_META['part' + p.part];
+            return `<button class="rp-part" type="button" data-part="part${p.part}" ${p.reviews ? '' : 'disabled'}>
+              <span class="rp-part-name"><i class="stat-ic">${m.icon}</i>${esc(navName('part' + p.part))}</span>
+              <b>${p.avg != null ? Number(p.avg).toFixed(1) : '—'}</b>
+              <small>${p.reviews ? `复盘 ${p.reviews} 次` : '还没练过'}</small>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }
+    if (weak.length) {
+      html += `<div class="rp-sec">
+        <div class="rp-sec-head"><h5>最该重练的题</h5><span>按最近一次得分从低到高${data.weak_cutoff ? ` · 低于 ${Number(data.weak_cutoff).toFixed(1)} 分优先` : ''}</span></div>
+        <div class="rp-weak">
+          ${weak.map(w => {
+            const b = questionBrief(w.question_id);
+            const score = Number(w.total).toFixed(1);
+            const gap = Number(w.gap) > 0 ? `差 ${Number(w.gap).toFixed(1)} 分` : '已达线';
+            if (!b) return `<div class="rp-weak-row dead"><span class="rp-weak-main"><b>题目已不在题库里</b><small>${esc(w.question_id)}</small></span><span class="rp-score">${score}</span></div>`;
+            return `<button class="rp-weak-row" type="button" data-qid="${esc(w.question_id)}" title="点一下去重练这道题">
+              <span class="rp-weak-main">
+                <span class="tl-tags"><em class="tl-part" data-part="part${b.part}">${esc(b.partLabel)}</em><span>${esc(b.topic)}</span></span>
+                <b>${esc(b.ask)}</b>
+              </span>
+              <span class="rp-weak-score${Number(w.gap) > 0 ? ' low' : ''}"><b>${score}</b><small>${gap}</small></span>
+              <span class="tl-go">去重练 →</span>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }
+    if (!dims.length && !offline) {
+      html += `<div class="rp-note">旧记录里没有四维分项；从现在开始每次复盘都会记录四维能力，练几次后这里就会出现条形图。</div>`;
+    }
+  }
+
+  const box = sheetShell('📊 学习报告', `${Number(data.reviews) || 0} 次复盘`, html);
+  if (!box) return;
+  box.querySelectorAll('.rp-weak-row[data-qid]').forEach(btn => {
+    btn.onclick = () => { if (jumpToQuestion(btn.dataset.qid)) toast('已定位到这道题，再来一遍吧'); };
+  });
+  box.querySelectorAll('.rp-part[data-part]').forEach(btn => {
+    btn.onclick = () => {
+      const view = btn.dataset.part;
+      closeReportSheet();
+      state.view = view;
+      state.editing = false;
+      render();
+      savePos();
+      toast(`已切换到「${navName(view)}」`);
+    };
+  });
 }
 
 /* 首页今日条直接改每日任务题数：本机先生效，再同步到服务端（离线也能用） */
@@ -1907,6 +2255,26 @@ function closePractice() {
   practiceState = null;
 }
 
+/* ---------------- Part 2 草稿纸：准备 1 分钟时写关键词提纲（不评分，只存在本机，下次练同一张卡还在） ---------------- */
+function p2NoteKey(topicId, qi) { return scopedKey('manshuo.p2notes.v1') + '::' + topicId + '#' + (qi || 0); }
+function p2NoteGet(topicId, qi) { try { return localStorage.getItem(p2NoteKey(topicId, qi)) || ''; } catch (e) { return ''; } }
+function p2NoteSet(topicId, qi, text) {
+  try {
+    const k = p2NoteKey(topicId, qi);
+    if (text && text.trim()) localStorage.setItem(k, text.slice(0, 1500));
+    else localStorage.removeItem(k);
+  } catch (e) {}
+}
+function bindP2Notes(p) {
+  const el = document.getElementById('p2Notes');
+  if (!el) return;
+  el.addEventListener('input', () => {
+    p2NoteSet(p.topic.id, p.qi, el.value);
+    const c = document.getElementById('p2NotesCount');
+    if (c) c.textContent = el.value.trim() ? '已自动保存 · ' + el.value.trim().split(/\s+/).length + ' 个词' : '边写边自动保存，下次练这张卡还在';
+  });
+}
+
 function renderPracticeModal() {
   const p = practiceState;
   if (!p) return;
@@ -1922,6 +2290,10 @@ function renderPracticeModal() {
         <p class="practice-q">${esc(p.q.zh)}</p>
         <p class="practice-en">${esc(p.q.en)}</p>
         <div class="hint-line">建议先默读一遍，${p.p2 ? '准备 1 分钟，陈述 2 分钟' : '准备 15 秒，作答 45 秒'}；录音只存在本机。</div>
+        ${p.p2 ? `<details class="p2-prep" ${p2NoteGet(p.topic.id, p.qi) ? 'open' : ''}>
+          <summary>📝 先写关键词提纲（草稿纸 · 不评分，只存在本机）</summary>
+          <textarea id="p2Notes" spellcheck="false" maxlength="1500" placeholder="只写关键词：When · who · what happened · how I felt…">${esc(p2NoteGet(p.topic.id, p.qi))}</textarea>
+        </details>` : ''}
         <div class="rec-row">
           <button class="btn primary" id="startBtn">开始计时并录音</button>
           <button class="btn ghost" id="skipBtn">跳过录音，直接复盘</button>
@@ -1930,6 +2302,7 @@ function renderPracticeModal() {
         <div class="hint-line" style="margin-top:12px">快捷键：空格 / 回车开始 · Esc 关闭（输入框内不触发）</div>
       </div>`;
     $('#mClose').onclick = closePractice;
+    bindP2Notes(p);
     const readyRead = $('#readyReadBtn');
     if (readyRead) readyRead.onclick = () => speak(p.sample, readyRead);
     $('#startBtn').onclick = () => startPracticeTimer();
@@ -1953,6 +2326,11 @@ function renderPracticeModal() {
         <div style="margin:26px 0 6px" class="timer" id="timerText">${fmt(p.left)}</div>
         <div class="timer-label">${p.phase === 'prep' ? 'PREPARATION' : 'SPEAKING'}</div>
         <div class="rec-row">${p.phase === 'prep' ? '<span style="font-size:11px;color:var(--ink-3)">先想一下，准备好就开始，不录准备时间</span>' : (p.micFailed ? '<span style="font-size:11px;color:var(--clay)">麦克风没开，作答照常计时，待会儿手动输入</span>' : '<span class="rec-dot"></span><span style="font-size:11px;color:var(--ink-3)">正在录音</span>')}</div>
+        ${p.p2 ? `<div class="p2-notes${p.phase === 'speak' ? ' compact' : ''}">
+          <div class="p2-notes-head"><span>📝 草稿纸 · 关键词提纲</span><small>${p.phase === 'prep' ? '不评分，只存在本机；说话时可以看着' : '看着提纲说，别照着念整句'}</small></div>
+          <textarea id="p2Notes" spellcheck="false" maxlength="1500" placeholder="When · who · what happened · how I felt…">${esc(p2NoteGet(p.topic.id, p.qi))}</textarea>
+          <div class="p2-notes-foot" id="p2NotesCount">${p2NoteGet(p.topic.id, p.qi).trim() ? '已自动保存 · ' + p2NoteGet(p.topic.id, p.qi).trim().split(/\s+/).length + ' 个词' : '边写边自动保存，下次练这张卡还在'}</div>
+        </div>` : ''}
         <div class="rec-row">
           ${p.phase === 'prep'
             ? '<button class="btn primary" id="beginBtn">准备好了，现在开始</button>'
@@ -1960,6 +2338,7 @@ function renderPracticeModal() {
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
+    bindP2Notes(p);
     const b = $('#beginBtn');
     if (b) b.onclick = () => beginSpeaking();
     const stopBtn = $('#stopBtn');
@@ -3248,6 +3627,7 @@ function openMenu() {
       <button class="modal-close" id="menuClose">×</button>
     </div>
     <div class="menu-list">
+      <button class="menu-item" data-act="progress" type="button">学习报告<span>四维能力 · 成绩走势 · 待提高</span></button>
       <button class="menu-item" data-act="bank" type="button">我的题库<span>导入 / 导出 / 删除</span></button>
       <button class="menu-item" data-act="set" type="button">我的设置<span>导航名字 · 主题 · 考试日期</span></button>
       <button class="menu-item" data-act="ai" type="button">模型与密钥<span>${API.llm ? '已接入' : '还没填 Key'}</span></button>
@@ -3261,6 +3641,7 @@ function openMenu() {
     b.onclick = () => {
       const act = b.dataset.act;
       closeMenu();
+      if (act === 'progress') openProgressSheet();
       if (act === 'bank') openBank();
       if (act === 'set') openSettings();
       if (act === 'ai') openAI();
@@ -3529,10 +3910,12 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('#topMenu')) openMenu();
   if (e.target.id === 'setOverlay') closeSettings();
   if (e.target.id === 'bankOverlay') closeBank();
+  if (e.target.id === 'sheetOverlay') closeReportSheet();
   if (e.target.id === 'menuOverlay') closeMenu();
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  if (document.getElementById('sheetOverlay')?.classList.contains('show')) { closeReportSheet(); return; }
   if (document.getElementById('setOverlay')?.classList.contains('show')) closeSettings();
   if (document.getElementById('bankOverlay')?.classList.contains('show')) closeBank();
   if (document.getElementById('menuOverlay')?.classList.contains('show')) closeMenu();
