@@ -4115,7 +4115,7 @@ function renderPracticeModal() {
           <button class="btn ${(isFocus || isExam) ? 'ghost' : 'primary'}" id="againBtn" type="button">再练一次</button>
           <button class="btn ghost" id="saveAnsBtn">存为我的答案</button>
           <button class="btn ghost" id="modeToggleBtn" type="button" title="临时切换轻练习快速点评 / 完整评估报告">${quick ? '📋 展开完整报告' : '⚡ 切到轻练习点评'}</button>
-          <button class="btn ghost" id="copyBtn">复制复盘</button>
+          <button class="btn ghost" id="copyBtn" type="button" title="${quick ? '轻练习快速点评：复制核心点评摘要' : '完整评估报告：复制完整 Markdown（含逐句诊断 / 高分替换 / 逻辑 / 发音 / 追问）'}">复制复盘</button>
           <button class="btn ghost" id="downloadBtn">导出复盘 .txt</button>
           <button class="btn ghost" id="downloadMdBtn">导出复盘 .md</button>
           <button class="btn ghost" id="downloadPdfBtn" type="button" title="打开打印友好页面，可在打印对话框里另存为 PDF">导出报告 PDF</button>
@@ -4196,7 +4196,9 @@ function renderPracticeModal() {
       render();
     };
     $('#copyBtn').onclick = () => {
-      navigator.clipboard.writeText(r.text).then(() => toast('复盘已复制')).catch(() => toast('复制失败'));
+      /* v3.38：完整评估复制完整 Markdown（与导出 .md / 历史复盘复制一致），轻练习快速点评只复制核心摘要 */
+      if (quick) copyPlainText(r.text, '复盘已复制（轻练习精简版）');
+      else copyPlainText(buildReportMarkdown(p), '复盘已复制（完整 Markdown）');
     };
     return;
   }
@@ -4275,8 +4277,7 @@ function renderPracticeModal() {
     /* v3.32：历史复盘详情（含离线本机记录）也能复制 / 导出 Markdown / 导出 PDF */
     const histCopyBtn = $('#histCopyBtn');
     if (histCopyBtn) histCopyBtn.onclick = () => {
-      const md = buildReportMarkdown(historyReportPayload(p));
-      navigator.clipboard.writeText(md).then(() => toast('历史复盘已复制')).catch(() => toast('复制失败'));
+      copyPlainText(buildReportMarkdown(historyReportPayload(p)), '历史复盘已复制');
     };
     const histMdBtn = $('#histMdBtn');
     if (histMdBtn) histMdBtn.onclick = () => {
