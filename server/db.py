@@ -568,6 +568,20 @@ def questions_of(topic_id: str) -> list[dict]:
         con.close()
 
 
+def questions_by_topic() -> dict[str, list[dict]]:
+    """一次查询取出全部题目并按 topic_id 分组（导出全题库用，避免 538 次开连接 N+1）。"""
+    con = connect()
+    try:
+        rows = con.execute("SELECT * FROM questions ORDER BY topic_id, seq").fetchall()
+        out: dict[str, list[dict]] = {}
+        for r in rows:
+            d = dict(r)
+            out.setdefault(d["topic_id"], []).append(d)
+        return out
+    finally:
+        con.close()
+
+
 def question(question_id: str) -> dict | None:
     con = connect()
     try:

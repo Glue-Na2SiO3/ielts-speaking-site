@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.4.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.5.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -398,9 +398,10 @@ def export_topics(scope: str = Query(default="all", pattern="^(all|mine)$"),
                   uid: int = Depends(current_user)):
     rows = db.custom_topics(uid) if scope == "mine" else []
     if scope == "all":
+        # 一次查询取回全部题目再按话题分组：原来 538 个话题各开一次连接要 6 秒+
+        qmap = db.questions_by_topic()
         for t in db.topics(None, uid):
-            qs = db.questions_of(t["id"])
-            t["questions"] = qs
+            t["questions"] = qmap.get(t["id"], [])
             rows.append(t)
     out = []
     for t in rows:

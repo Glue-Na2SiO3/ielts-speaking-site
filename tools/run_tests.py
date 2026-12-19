@@ -51,6 +51,7 @@ DEFAULT_SCRIPTS = [
     "tools/test_mocks.py",
     "tools/test_iter11.py",
     "tools/test_iter12.py",
+    "tools/test_iter13.py",
 ]
 
 
