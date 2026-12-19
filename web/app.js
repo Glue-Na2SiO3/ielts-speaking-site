@@ -5723,7 +5723,9 @@ async function refreshPhrases() {
   } catch (e) { /* 保留本地缓存 */ }
   paintPhrasesDot();
 }
-const PHRASE_SRC_LABEL = { '复盘改写': '复盘 · 改写', '示范答案': '示范答案', '高分表达': '高分表达', '手动收藏': '手动添加' };
+const PHRASE_SRC_LABEL = { '复盘改写': '复盘 · 改写', '示范答案': '示范答案', '高分表达': '高分表达', '话题词伙': '话题 · 词伙', '每日一听': '每日一听', '手动收藏': '手动添加' };
+let phQuery = '';
+let phSource = 'all';
 function fmtPhraseWhen(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -5733,6 +5735,8 @@ function fmtPhraseWhen(iso) {
 function openPhrasesSheet() {
   stopSpeak(true);
   cleanupIntensive();
+  phQuery = '';
+  phSource = 'all';
   renderPhrasesSheet();
   if (API.on) {
     const myToken = sheetToken();
@@ -5741,34 +5745,78 @@ function openPhrasesSheet() {
 }
 function renderPhrasesSheet() {
   const list = PHRASE_BOOK.slice();
+  const q = phQuery.trim().toLowerCase();
+  const srcLabel = s => PHRASE_SRC_LABEL[s] || s || '收藏';
+  const srcs = Array.from(new Set(list.map(p => p.source || '').filter(Boolean)));
+  if (phSource !== 'all' && !srcs.includes(phSource)) phSource = 'all';
+  const shown = list.filter(p => (phSource === 'all' || (p.source || '') === phSource)
+    && (!q || (String(p.text || '') + ' ' + srcLabel(p.source)).toLowerCase().includes(q)));
+  const filtering = !!q || phSource !== 'all';
   const html = `
     <span id="phrasesSheetMark" style="display:none"></span>
-    <p class="ai-lead">复盘里的「可背版本」「示范答案」和「高分表达」里点 ＋ 收进来的好句都在这里。点句子或「▶ 朗读」用你选好的朗读音色念一遍，考前翻一翻特别有用；在线时跟着账号走，也随备份一起迁移。</p>
+    <p class="ai-lead">复盘里的「可背版本」「示范答案」「高分表达」「话题词伙」「每日一听」里点 ＋ 收进来的好句都在这里。点句子或「▶ 朗读」用你选好的朗读音色念一遍，考前翻一翻特别有用；在线时跟着账号走，也随备份一起迁移。</p>
     <div class="ph-add">
       <input id="phInput" type="text" maxlength="1200" placeholder="也可以手动贴一句好句或自己写的金句…" autocomplete="off">
       <button class="btn primary mini" id="phAddBtn" type="button">＋ 收藏</button>
     </div>
     ${list.length ? `
-    <div class="ph-tools"><span>共 <b>${list.length}</b> 句 · 点句子就能听</span><button class="btn ghost mini" id="phExport" type="button">↓ 导出 .txt</button></div>
-    <div class="ph-list">
-      ${list.map((p, i) => `
-        <div class="ph-row" data-id="${p.id}">
+    <div class="ph-tools"><span>${filtering ? `筛选出 <b>${shown.length}</b> / ${list.length} 句` : `共 <b>${list.length}</b> 句`} · 点句子就能听</span><button class="btn ghost mini" id="phExport" type="button">↓ 导出 .txt</button></div>
+    <div class="ph-filter">
+      <input id="phSearch" type="search" value="${esc(phQuery)}" placeholder="搜索句子或中文意思…" autocomplete="off" aria-label="搜索表达本">
+      <select id="phSourceSel" aria-label="按来源筛选">
+        <option value="all" ${phSource === 'all' ? 'selected' : ''}>全部来源（${list.length}）</option>
+        ${srcs.map(s => `<option value="${esc(s)}" ${phSource === s ? 'selected' : ''}>${esc(srcLabel(s))}（${list.filter(p => (p.source || '') === s).length}）</option>`).join('')}
+      </select>
+      ${filtering ? '<button class="btn ghost mini" id="phClear" type="button" title="清空搜索和来源筛选">清空筛选</button>' : ''}
+    </div>
+    ${shown.length ? `<div class="ph-list">
+      ${shown.map((p, i) => `
+        <div class="ph-row" data-id="${esc(JSON.stringify(p.id))}">
           <span class="ph-idx">${i + 1}</span>
           <div class="ph-body">
             <p class="ph-text" title="点一下朗读">${esc(p.text)}</p>
-            <small>${esc(PHRASE_SRC_LABEL[p.source] || p.source || '收藏')}${fmtPhraseWhen(p.created_at) ? ' · ' + esc(fmtPhraseWhen(p.created_at)) : ''}</small>
+            <small>${esc(srcLabel(p.source))}${fmtPhraseWhen(p.created_at) ? ' · ' + esc(fmtPhraseWhen(p.created_at)) : ''}</small>
           </div>
           <button class="ph-play btn ghost mini" type="button" title="朗读这句">▶ 朗读</button>
           <button class="ph-del btn ghost mini" type="button" title="从表达本移除">删除</button>
         </div>`).join('')}
     </div>` : `
     <div class="sheet-empty">
+      <div class="sheet-empty-ic">🔍</div>
+      <b>没有匹配的句子</b>
+      <p>换个关键词或来源试试，或者清空筛选看全部 ${list.length} 句。</p>
+      <button class="btn ghost mini" id="phResetFilter" type="button">清空筛选</button>
+    </div>`}` : `
+    <div class="sheet-empty">
       <div class="sheet-empty-ic">📒</div>
       <b>表达本还是空的</b>
       <p>复盘报告里的「改写成可背版本 / 示范答案」旁边有「＋ 收进表达本」，左侧「高分表达」每句后面也有 ＋。把打动你的好句收进来，口语考试前翻两遍。</p>
     </div>`}`;
-  const box = sheetShell('📒 我的表达本', `${list.length} 句`, html);
+  const box = sheetShell('📒 我的表达本', filtering ? `${shown.length} / ${list.length} 句` : `${list.length} 句`, html);
   if (!box) return;
+  /* v3.22 搜索 + 来源筛选 */
+  const searchEl = box.querySelector('#phSearch');
+  if (searchEl) {
+    let composing = false;
+    const applySearch = () => {
+      if (phQuery === searchEl.value) return;
+      phQuery = searchEl.value;
+      const sc = box.querySelector('.sheet-body')?.scrollTop || 0;
+      renderPhrasesSheet();
+      const ne = document.querySelector('#phSearch');
+      if (ne) { try { ne.focus(); ne.setSelectionRange(ne.value.length, ne.value.length); } catch (e) {} }
+      const sb = document.querySelector('#sheetModal .sheet-body');
+      if (sb) sb.scrollTop = Math.min(sc, 160);
+    };
+    searchEl.addEventListener('compositionstart', () => { composing = true; });
+    searchEl.addEventListener('compositionend', () => { composing = false; applySearch(); });
+    searchEl.addEventListener('input', () => { if (!composing) applySearch(); });
+  }
+  const srcSel = box.querySelector('#phSourceSel');
+  if (srcSel) srcSel.onchange = () => { phSource = srcSel.value || 'all'; renderPhrasesSheet(); };
+  box.querySelectorAll('#phClear, #phResetFilter').forEach(btn => {
+    btn.onclick = () => { phQuery = ''; phSource = 'all'; renderPhrasesSheet(); };
+  });
   const input = box.querySelector('#phInput');
   const addBtn = box.querySelector('#phAddBtn');
   const doAdd = async () => {
@@ -5783,7 +5831,8 @@ function renderPhrasesSheet() {
   input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); doAdd(); } });
   let armed = null, tm = null;
   box.querySelectorAll('.ph-row').forEach(row => {
-    const id = JSON.parse(row.dataset.id);
+    let id;
+    try { id = JSON.parse(row.dataset.id); } catch (e) { id = row.dataset.id; }
     const ph = PHRASE_BOOK.find(p => String(p.id) === String(id));
     if (!ph) return;
     const textEl = row.querySelector('.ph-text');
@@ -5813,8 +5862,8 @@ function renderPhrasesSheet() {
   });
   const ex = box.querySelector('#phExport');
   if (ex) ex.onclick = () => {
-    const lines = ['【慢慢说 · 我的表达本】', `共 ${PHRASE_BOOK.length} 句 · 导出于 ${new Date().toLocaleString('zh-CN', { hour12: false })}`, ''];
-    PHRASE_BOOK.forEach((p, i) => {
+    const lines = ['【慢慢说 · 我的表达本】', filtering ? `筛选 ${shown.length} 句（共 ${PHRASE_BOOK.length} 句） · 导出于 ${new Date().toLocaleString('zh-CN', { hour12: false })}` : `共 ${PHRASE_BOOK.length} 句 · 导出于 ${new Date().toLocaleString('zh-CN', { hour12: false })}`, ''];
+    shown.forEach((p, i) => {
       lines.push(`${i + 1}. ${p.text}`);
       const meta = [PHRASE_SRC_LABEL[p.source] || p.source || '', fmtPhraseWhen(p.created_at)].filter(Boolean).join(' · ');
       if (meta) lines.push(`   （${meta}）`);
