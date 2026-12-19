@@ -4299,13 +4299,31 @@ function renderPracticeModal() {
           <div id="histAudioBox" class="hint-line" style="text-align:left">正在加载录音…</div>
         </div>` : ''}
         <div class="rec-row">
+          <button class="btn primary" id="histAgainBtn" type="button" title="把这道题重新打开到准备开始的状态，历史复盘记录保留">🎯 再练这道题</button>
           <button class="btn ghost" id="histCopyBtn" type="button" title="复制这次历史复盘的 Markdown 内容">复制复盘</button>
           <button class="btn ghost" id="histMdBtn" type="button" title="把这次历史复盘导出为 Markdown">导出复盘 .md</button>
           <button class="btn ghost" id="histPdfBtn" type="button" title="打开打印友好页面，可在打印对话框里另存为 PDF">导出报告 PDF</button>
-          <button class="btn primary" id="histBackBtn">返回${p.report ? '本次复盘' : (p.fromPanel ? '题目' : '练习')}</button>
+          <button class="btn ghost" id="histBackBtn" type="button">返回${p.report ? '本次复盘' : (p.fromPanel ? '题目' : '练习')}</button>
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
+    /* v3.41：历史复盘详情直接「再练这道题」→ 回到 ready 状态重新开始，保留历史记录 */
+    const histAgainBtn = $('#histAgainBtn');
+    if (histAgainBtn) histAgainBtn.onclick = () => {
+      stopSpeak(true);
+      cleanupIntensive();
+      releaseHistAudio(p);
+      resetAttempt(p);
+      p.history = null;
+      p.report = null;
+      p.focusIdx = -1; p.focusTotal = 0;
+      p.examIdx = -1; p.examTotal = 0;
+      focusQueue = null;
+      examQueue = null;
+      p.stage = 'ready';
+      renderPracticeModal();
+      toast('已回到这道题，重新开始（历史复盘记录已保留）');
+    };
     /* v3.32：历史复盘详情（含离线本机记录）也能复制 / 导出 Markdown / 导出 PDF */
     const histCopyBtn = $('#histCopyBtn');
     if (histCopyBtn) histCopyBtn.onclick = () => {
