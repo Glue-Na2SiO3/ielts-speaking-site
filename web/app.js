@@ -1170,15 +1170,39 @@ function cleanupIntensive() {
 function closeReportSheet() {
   const ov = document.getElementById('sheetOverlay');
   if (ov) ov.classList.remove('show');
+  sheetSeq++;   // 让还在加载中的异步面板（学习报告 / 模考记录 / 表达本）失效，别再弹回来
   stopSpeak(true);
   cleanupIntensive();
   stopSpeedTimer();
   speedGame = null;
 }
 
+/* 底部弹层的“代次”：每开一次新面板 / 关一次面板都会 +1，
+   用来丢弃过期的异步结果（例如加载中点关闭、或加载中又打开了别的面板） */
+let sheetSeq = 0;
+function sheetToken() {
+  const m = document.getElementById('sheetModal');
+  return m ? String(m.dataset.seq || '') : '';
+}
+function sheetStill(seq) {
+  const m = document.getElementById('sheetModal');
+  return !!(m && String(m.dataset.seq || '') === String(seq) && document.getElementById('sheetOverlay')?.classList.contains('show'));
+}
+/* 学习报告 / 模考记录加载时的骨架屏（比一行“正在统计”更稳，不跳布局） */
+const SHEET_LOADING_HTML = `
+  <div class="sk-wrap" aria-hidden="true">
+    <div class="sk sk-title"></div>
+    <div class="sk sk-hero"></div>
+    <div class="sk sk-line"></div>
+    <div class="sk sk-line short"></div>
+    <div class="sk sk-block"></div>
+  </div>
+  <div class="sheet-empty" style="padding:10px 12px 14px"><b>正在整理数据，马上就好…</b></div>`;
+
 function sheetShell(title, badge, inner) {
   const box = document.getElementById('sheetModal');
   if (!box) return null;
+  box.dataset.seq = String(++sheetSeq);
   box.innerHTML = `
     <div class="modal-head">
       <span class="modal-title">${title}${badge ? `<span class="ai-badge-cur">${esc(badge)}</span>` : ''}</span>
@@ -1241,6 +1265,16 @@ const DIM_TIPS = {
   grammar: '练 2–3 个拿手的复合句（because / which / if…），先保证说对，再追求复杂。',
   structure: '先给直接回答，再补一个具体细节或例子，最后用一句感受收束；Part 3 再加一句让步。'
 };
+const DIM_FULL = {
+  fluency: '流利度 Fluency：语速是否自然连贯、停顿与填充词（um / like / you know）多不多、句子之间有没有衔接。',
+  lexical: '词汇 Lexical：用词是否丰富准确，有没有地道搭配与同义替换，而不是反复用 good / very / thing。',
+  grammar: '语法 Grammar：句式是否多样（复合句、从句），时态、主谓一致、冠词等是否准确。',
+  structure: '结构 Structure：是否扣题、覆盖题目要点，有没有「回答 → 细节 / 例子 → 收束」的清晰推进。'
+};
+function dimTooltip(name) {
+  const inf = dimInfo(name);
+  return DIM_FULL[inf.key] || String(name || '');
+}
 function dimInfo(name) {
   const low = String(name || '').toLowerCase();
   let key = '';
@@ -1351,14 +1385,21 @@ function buildLocalProgress() {
 async function openProgressSheet() {
   stopSpeak(true);
   cleanupIntensive();
-  sheetShell('📊 学习报告', '正在统计…', '<div class="sheet-empty"><div class="sheet-empty-ic">⏳</div><b>正在整理你的练习记录…</b></div>');
+  sheetShell('📊 学习报告', '正在统计…', SHEET_LOADING_HTML);
+  const myToken = sheetToken();
   if (mockSavePromise) { try { await mockSavePromise; } catch (e) {} }
+  if (!sheetStill(myToken)) return;
   if (!API.on) { renderProgressSheet(buildLocalProgress(), true, localMocksGet()); return; }
   Promise.all([
     apiGet('/api/progress'),
     apiGet('/api/mocks?limit=20').catch(() => ({ mocks: [] })),
-  ]).then(([d, md]) => renderProgressSheet(d || buildLocalProgress(), false, (md && Array.isArray(md.mocks)) ? md.mocks : []))
-    .catch(() => renderProgressSheet(buildLocalProgress(), true, localMocksGet()));
+  ]).then(([d, md]) => {
+    if (!sheetStill(myToken)) return;
+    renderProgressSheet(d || buildLocalProgress(), false, (md && Array.isArray(md.mocks)) ? md.mocks : []);
+  }).catch(() => {
+    if (!sheetStill(myToken)) return;
+    renderProgressSheet(buildLocalProgress(), true, localMocksGet());
+  });
 }
 
 function renderProgressSheet(data, offline, mocks) {
@@ -2755,13 +2796,19 @@ function mockPartsLine(m) {
 async function openMocksSheet() {
   stopSpeak(true);
   cleanupIntensive();
-  sheetShell('🎓 模考记录', '正在加载…', '<div class="sheet-empty"><div class="sheet-empty-ic">⏳</div><b>正在整理模考记录…</b></div>');
+  sheetShell('🎓 模考记录', '正在加载…', SHEET_LOADING_HTML);
+  const myToken = sheetToken();
   if (mockSavePromise) { try { await mockSavePromise; } catch (e) {} }
+  if (!sheetStill(myToken)) return;
   if (!API.on) { renderMocksSheet(localMocksGet(), true); return; }
   try {
     const d = await apiGet('/api/mocks?limit=50');
+    if (!sheetStill(myToken)) return;
     renderMocksSheet(Array.isArray(d.mocks) ? d.mocks : [], false);
-  } catch (e) { renderMocksSheet(localMocksGet(), true); }
+  } catch (e) {
+    if (!sheetStill(myToken)) return;
+    renderMocksSheet(localMocksGet(), true);
+  }
 }
 
 function renderMocksSheet(mocks, offline) {
@@ -2921,6 +2968,35 @@ function openMockDetail(m, offline) {
   };
 }
 
+/* 把本次复盘整理成 Markdown（导出 .md，方便放进 Notion / Obsidian / 发给老师看） */
+function buildReportMarkdown(p) {
+  const r = p.report || {};
+  const dims = Array.isArray(r.dims) && r.dims.length ? r.dims : [];
+  const lines = [
+    `# 慢慢说 · 学习复盘`,
+    '',
+    `- **练习分类**：${p.p2 ? `${navName('part2')}（Part 2）` : `${navName('part1')} / ${navName('part3')}（Part 1 / 3）`}`,
+    `- **话题**：${(p.topic && p.topic.name) || ''}`,
+    `- **题目**：${(p.q && p.q.zh) || ''}`,
+    `- **时间**：${new Date().toLocaleString('zh-CN', { hour12: false })}`,
+    `- **总分**：**${Number(r.total).toFixed(1)} / 9**（${r.engine === 'llm' ? '大模型评分' : '本地规则评分'}）`,
+    `- **统计**：${r.words || 0} words · ${r.sentences || 0} sentences · 平均句长 ${r.avgLen || 0} 词 · 填充词 ${r.fillers || 0} 处`,
+    '',
+  ];
+  if (dims.length) {
+    lines.push('## 四项能力评分', '', '| 维度 | 分数 | 说明 |', '| --- | ---: | --- |');
+    dims.forEach(d => lines.push(`| ${d.name} | ${Number(d.score).toFixed(1)} | ${dimTooltip(d.name)} |`));
+    lines.push('');
+  }
+  if (r.fallback_reason && !/未配置模型或密钥/.test(r.fallback_reason)) lines.push(`> ⚠️ AI 点评失败已回退本地规则评分：${r.fallback_reason}`, '');
+  if (p.finalText) lines.push('## 我所说的内容', '', p.finalText, '');
+  if (Array.isArray(r.good) && r.good.length) lines.push('## 做得好的地方', '', ...r.good.map(x => `- ${x}`), '');
+  if (Array.isArray(r.bad) && r.bad.length) lines.push('## 下一步改这里', '', ...r.bad.map(x => `- ${x}`), '');
+  if (r.rewrite) lines.push('## 改写成可背版本', '', r.rewrite, '');
+  if (p.sample) lines.push('## 示范答案', '', p.sample, '');
+  return lines.join('\n') + '\n';
+}
+
 /* 释放历史复盘音频的临时 blob URL */
 function releaseHistAudio(p) {
   if (p && p.histAudioUrl) { try { URL.revokeObjectURL(p.histAudioUrl); } catch (e) {} }
@@ -3044,8 +3120,9 @@ function renderPracticeModal() {
       <div class="modal-body">
         <p class="practice-q">${esc(p.q.zh)}</p>
         <p class="practice-en">${esc(p.q.en)}</p>
-        <div style="margin:26px 0 6px" class="timer" id="timerText">${fmt(p.left)}</div>
+        <div style="margin:26px 0 6px" class="timer${p.phase === 'speak' && p.left <= 10 ? ' urgent' : ''}" id="timerText">${fmt(p.left)}</div>
         <div class="timer-label">${p.phase === 'prep' ? 'PREPARATION' : 'SPEAKING'}</div>
+        ${p.phase === 'speak' ? `<div class="mic-wave${p.micFailed ? ' off' : ''}" id="micWave" aria-hidden="true" title="麦克风音量波形"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>` : ''}
         <div class="rec-row">${p.phase === 'prep' ? '<span style="font-size:11px;color:var(--ink-3)">先想一下，准备好就开始，不录准备时间</span>' : (p.micFailed ? '<span style="font-size:11px;color:var(--clay)">麦克风没开，作答照常计时，待会儿手动输入</span>' : '<span class="rec-dot"></span><span style="font-size:11px;color:var(--ink-3)">正在录音</span>')}</div>
         ${p.p2 ? `<div class="p2-notes${p.phase === 'speak' ? ' compact' : ''}">
           <div class="p2-notes-head"><span>📝 草稿纸 · 关键词提纲</span><small>${p.phase === 'prep' ? '不评分，只存在本机；说话时可以看着' : '看着提纲说，别照着念整句'}</small></div>
@@ -3181,12 +3258,13 @@ function renderPracticeModal() {
         </div>
         <div class="score-rows">
           ${r.dims.map(d => `
-            <div class="score-row">
-              <span>${d.name}</span>
+            <div class="score-row" title="${esc(dimTooltip(d.name))}">
+              <span class="score-dim">${esc(d.name)}</span>
               <span class="bar"><i style="width:${Math.min(100, d.score / 9 * 100)}%"></i></span>
               <span style="text-align:right;font-family:Georgia,serif">${d.score.toFixed(1)}</span>
             </div>`).join('')}
         </div>
+        <div class="hint-line" style="text-align:right;margin-top:2px">鼠标停在维度名称上可看评分说明</div>
         ${r.fallback_reason && !/未配置模型或密钥/.test(r.fallback_reason) ? `<div class="report-warn">AI 点评这次没成功，已自动回退本地规则评分：${esc(r.fallback_reason)}</div>` : ''}
         <div class="report-block">
           <h4>做得好的地方</h4>
@@ -3226,9 +3304,21 @@ function renderPracticeModal() {
           <button class="btn ghost" id="saveAnsBtn">存为我的答案</button>
           <button class="btn ghost" id="copyBtn">复制复盘</button>
           <button class="btn ghost" id="downloadBtn">导出复盘 .txt</button>
+          <button class="btn ghost" id="downloadMdBtn">导出复盘 .md</button>
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
+    const downloadMdBtn = $('#downloadMdBtn');
+    if (downloadMdBtn) downloadMdBtn.onclick = () => {
+      const blob = new Blob([buildReportMarkdown(p)], { type: 'text/markdown;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      const name = `复盘-${(p.topic && p.topic.name) || '口语'}-${localDateKey()}.md`;
+      a.download = name.replace(/[\\/:*?"<>|]/g, '_');
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+      toast('复盘已导出为 Markdown（.md）');
+    };
     const readRewriteBtn = $('#readRewriteBtn');
     if (readRewriteBtn) readRewriteBtn.onclick = () => { if (r.rewrite) speak(r.rewrite, readRewriteBtn); };
     const readSampleBtn = $('#readSampleBtn');
@@ -3456,7 +3546,10 @@ function startPracticeTimer() {
     if (!practiceState || practiceState !== p || p.stage !== 'running') return;
     p.left--;
     const t = $('#timerText');
-    if (t) t.textContent = fmt(Math.max(0, p.left));
+    if (t) {
+      t.textContent = fmt(Math.max(0, p.left));
+      t.classList.toggle('urgent', p.left <= 10 && p.left > 0);
+    }
     if (p.phase === 'speak' && p.left > 0 && p.left <= 5) beep(660, 70, 0.07);
     if (p.left <= 0) {
       if (p.phase === 'prep') beginSpeaking();
@@ -3527,6 +3620,53 @@ document.addEventListener('keydown', (e) => {
 
 let recToken = 0;   // 每次开始/停止录音自增，作废还没返回的麦克风授权请求
 
+/* 录音时的麦克风音量波形：用 AnalyserNode 实时取音量驱动 #micWave 的竖条；没有 AudioContext 时退回 CSS 动画 */
+let micWave = { ctx: null, raf: 0, stream: null, src: null, analyser: null };
+function stopMicWave() {
+  if (micWave.raf) { try { cancelAnimationFrame(micWave.raf); } catch (e) {} micWave.raf = 0; }
+  try { if (micWave.src) micWave.src.disconnect(); } catch (e) {}
+  try { if (micWave.analyser) micWave.analyser.disconnect(); } catch (e) {}
+  try { if (micWave.ctx && micWave.ctx.state !== 'closed') micWave.ctx.close(); } catch (e) {}
+  micWave = { ctx: null, raf: 0, stream: null, src: null, analyser: null };
+  const box = document.getElementById('micWave');
+  if (box) { box.classList.remove('active', 'live'); Array.from(box.children).forEach(c => { c.style.height = ''; }); }
+}
+function startMicWave(stream) {
+  stopMicWave();
+  const box = document.getElementById('micWave');
+  if (!box) return;
+  box.classList.add('active');
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;   // 保留 CSS 动画
+  try {
+    const ctx = new AC();
+    if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
+    const src = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 64;
+    analyser.smoothingTimeConstant = 0.72;
+    src.connect(analyser);
+    micWave.ctx = ctx; micWave.stream = stream; micWave.src = src; micWave.analyser = analyser;
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    const paint = () => {
+      const el = document.getElementById('micWave');
+      if (!el || !micWave.analyser) { stopMicWave(); return; }
+      if (!el.classList.contains('live')) el.classList.add('active', 'live');
+      try {
+        micWave.analyser.getByteFrequencyData(data);
+        const bars = el.children;
+        const n = bars.length;
+        for (let i = 0; i < n; i++) {
+          const v = data[Math.min(data.length - 1, Math.floor(i * data.length / n))] || 0;
+          bars[i].style.height = (14 + Math.min(86, Math.round(v / 255 * 110))) + '%';
+        }
+      } catch (e) {}
+      micWave.raf = requestAnimationFrame(paint);
+    };
+    paint();
+  } catch (e) { /* 忽略，退回 CSS 动画 */ }
+}
+
 function startRecording() {
   const p = practiceState;
   if (!navigator.mediaDevices || !window.MediaRecorder) {
@@ -3546,6 +3686,7 @@ function startRecording() {
     recorder = rec;
     rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
     rec.onstop = () => {
+      stopMicWave();
       const blob = new Blob(chunks, { type: (chunks[0] && chunks[0].type) || 'audio/webm' });
       stream.getTracks().forEach(t => t.stop());
       if (practiceState === p && blob.size > 0) {
@@ -3556,8 +3697,10 @@ function startRecording() {
       if (done) done(blob.size > 0 ? blob : null);
     };
     rec.start();
+    startMicWave(stream);
   }).catch(() => {
     if (token !== recToken || practiceState !== p) return;
+    stopMicWave();
     if (p) p.micFailed = true;
     toast('麦克风没给权限：练习照常计时，只是不录音（允许后刷新页面即可）');
     if (practiceState === p && p.stage === 'running' && p.phase === 'speak') renderPracticeModal();
@@ -3567,6 +3710,7 @@ function startRecording() {
 /* 停止录音并等音频真正生成，返回 Blob 或 null */
 function stopRecording(silent) {
   recToken++;  // 作废还没完成的 getUserMedia
+  stopMicWave();
   return new Promise(resolve => {
     const rec = recorder;
     recorder = null;
@@ -4490,7 +4634,10 @@ function openPhrasesSheet() {
   stopSpeak(true);
   cleanupIntensive();
   renderPhrasesSheet();
-  if (API.on) refreshPhrases().then(() => { if (document.getElementById('phrasesSheetMark')) renderPhrasesSheet(); });
+  if (API.on) {
+    const myToken = sheetToken();
+    refreshPhrases().then(() => { if (sheetStill(myToken)) renderPhrasesSheet(); });
+  }
 }
 function renderPhrasesSheet() {
   const list = PHRASE_BOOK.slice();

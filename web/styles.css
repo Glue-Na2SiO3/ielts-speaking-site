@@ -1512,3 +1512,32 @@ button.rp-weak-row:hover{background:#fff;border-color:var(--accent);transform:tr
   .mock-row .tl-go{width:100%;text-align:right;}
   .mock-focus-btns{width:100%;}
 }
+
+/* ---------- v3.1 口语交互动效 / 骨架屏 / Markdown 导出 ---------- */
+@keyframes recPulse{0%{box-shadow:0 0 0 0 rgba(180,121,92,.45);}70%{box-shadow:0 0 0 7px rgba(180,121,92,0);}100%{box-shadow:0 0 0 0 rgba(180,121,92,0);}}
+.rec-dot{animation:recPulse 1.25s ease-out infinite;}
+.timer{transition:color .25s ease;}
+.timer.urgent{color:#B4593F;animation:timerBeat 1s ease-in-out infinite;}
+@keyframes timerBeat{0%,100%{transform:scale(1);}50%{transform:scale(1.045);}}
+.mic-wave{display:flex;align-items:center;justify-content:center;gap:3px;height:34px;margin:4px auto 2px;max-width:260px;}
+.mic-wave i{display:block;flex:1;max-width:7px;height:18%;border-radius:999px;background:linear-gradient(180deg,var(--accent),var(--clay));opacity:.75;transition:height .08s linear;}
+.mic-wave.active:not(.live) i{animation:waveFallback 1s ease-in-out infinite;}
+.mic-wave.active:not(.live) i:nth-child(3n){animation-delay:.15s;}
+.mic-wave.active:not(.live) i:nth-child(3n+1){animation-delay:.3s;}
+.mic-wave.active:not(.live) i:nth-child(4n+2){animation-delay:.45s;}
+@keyframes waveFallback{0%,100%{height:18%;}50%{height:72%;}}
+.mic-wave.off i{animation:none;height:14%;opacity:.35;}
+button:not(:disabled):active{transform:translateY(1px);}
+.overlay .modal,.sheet-body{-webkit-overflow-scrolling:touch;}
+.score-row .score-dim{border-bottom:1px dotted var(--line);cursor:help;}
+.sk-wrap{display:flex;flex-direction:column;gap:10px;margin:2px 0 4px;}
+.sk{border-radius:10px;background:linear-gradient(90deg,var(--panel-2) 25%,#fff 37%,var(--panel-2) 63%);background-size:400% 100%;animation:skShimmer 1.3s ease infinite;border:1px solid var(--line-soft);}
+.sk-title{height:14px;width:42%;}
+.sk-hero{height:62px;width:100%;border-radius:12px;}
+.sk-line{height:11px;width:100%;}
+.sk-line.short{width:64%;}
+.sk-block{height:84px;width:100%;border-radius:12px;}
+@keyframes skShimmer{0%{background-position:100% 0;}100%{background-position:0 0;}}
+@media (prefers-reduced-motion:reduce){
+  .rec-dot,.timer.urgent,.mic-wave i,.sk{animation:none !important;}
+}

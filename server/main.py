@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.0.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.1.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -417,7 +417,7 @@ def export_topics(scope: str = Query(default="all", pattern="^(all|mine)$"),
 
 
 @app.get("/api/topics/template", dependencies=[Depends(auth)])
-def topics_template():
+def topics_template(uid: int = Depends(current_user)):
     return {
         "version": 1,
         "说明": "把下面 topics 里的内容换成你自己的，part 1/3 用 questions，part 2 用 cue+bullets。改完在「我的题库」里粘贴导入。",
