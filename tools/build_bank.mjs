@@ -1,9 +1,11 @@
 // 默认题库生成器：在经典核心题（tools/seed_core.json）基础上，按分类/主题批量生成
 // 结构化口语题库，输出 web/data.js。用法：node tools/build_bank.mjs
 // 说明：题目围绕常见 IELTS Speaking 公开话题类型原创编排，不复制任何受版权保护的书籍原文。
+// 扩展题的参考范文（演示答案）由 tools/samples.mjs + tools/p2_samples.mjs 按题型模板离线生成。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { p1Answer, p2Answer, p3Answer } from './samples.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const core = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools', 'seed_core.json'), 'utf8'));
@@ -616,10 +618,14 @@ for (const [cz, ce, topics] of P1_CATS) {
   for (const [zh, en, zv, v] of topics) {
     p1Seq++;
     const map = { V: v, ZV: zv, N: en, NZ: zh };
+    const ansMap = { v: v.replace(/\byour\b/g, 'my'), vy: v, n: en };
     p1.push({
       id: `p1-${String(p1Seq).padStart(3, '0')}`,
       name: zh, en, cat: cz, cat_en: ce,
-      qs: P1_TEMPLATES.map(([te, tz]) => ({ zh: fill(tz, map), en: fill(te, map), a: '' })),
+      qs: P1_TEMPLATES.map(([te, tz], qi) => ({
+        zh: fill(tz, map), en: fill(te, map),
+        a: p1Answer(qi, ansMap, p1Seq),
+      })),
     });
   }
 }
@@ -629,11 +635,13 @@ const p2 = core.part2.map(t => addCat(t, '经典高频', 'Classic Must-Know'));
 for (const [cz, ce, bullets, items] of P2_CATS) {
   for (const [zh, phrase] of items) {
     p2Seq++;
-    p2.push({
+    const card = {
       id: `p2-${String(p2Seq).padStart(3, '0')}`,
       name: zh, en: cap(phrase), cat: cz, cat_en: ce,
       cue: `Describe ${phrase}.`, bullets, a: '',
-    });
+    };
+    card.a = p2Answer(card);
+    p2.push(card);
   }
 }
 
@@ -646,7 +654,10 @@ for (const [cz, ce, topics] of P3_CATS) {
     p3.push({
       id: `p3-${String(p3Seq).padStart(3, '0')}`,
       name: zh, en, cat: cz, cat_en: ce,
-      qs: P3_TEMPLATES.map(([te, tz]) => ({ zh: fill(tz, map), en: fill(te, map), a: '' })),
+      qs: P3_TEMPLATES.map(([te, tz], qi) => ({
+        zh: fill(tz, map), en: fill(te, map),
+        a: p3Answer(qi, { n: en }, p3Seq),
+      })),
     });
   }
 }
