@@ -5645,7 +5645,7 @@ function openMenu() {
       <button class="menu-item" data-act="speed" type="button">⚡ 60 秒快问快答<span>热身小游戏 · 和自己比数量</span></button>
       <button class="menu-item" data-act="exam" type="button">🎓 全真模考<span>热身快问 → 话题卡 → 深度讨论</span></button>
       <button class="menu-item" data-act="mocks" type="button">📜 模考记录<span>历次模考 · 进步曲线</span></button>
-      <button class="menu-item" data-act="vocab" type="button">📚 话题词伙<span>10 个话题 · 80 个地道表达</span></button>
+      <button class="menu-item" data-act="vocab" type="button">📚 话题词伙<span>18 个话题 · 144 个地道表达</span></button>
       <button class="menu-item" data-act="bank" type="button">我的题库<span>导入 / 导出 / 删除</span></button>
       <button class="menu-item" data-act="set" type="button">我的设置<span>导航名字 · 主题 · 考试日期</span></button>
       <button class="menu-item" data-act="ai" type="button">模型与密钥<span>${API.llm ? '已接入' : '还没填 Key'}</span></button>

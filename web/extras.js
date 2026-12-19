@@ -173,7 +173,7 @@ const SONG_DAILY = [
   },
 ];
 
-/* 话题词伙包：10 个口语高频话题 × 8 个地道搭配 / 常用句，每条 = [英文词伙或句式, 中文意思, 英文例句]
+/* 话题词伙包：18 个口语高频话题 × 8 个地道搭配 / 常用句，每条 = [英文词伙或句式, 中文意思, 英文例句]
  * 句式与例句均为原创学习素材；在「口语要点 / 高分表达」页或菜单里打开「话题词伙」 */
 const VOCAB_PACKS = [
   {
@@ -304,6 +304,110 @@ const VOCAB_PACKS = [
       ["strike a balance between", "在……之间取得平衡", "Cities need to strike a balance between economic growth and environmental protection."],
       ["a hot topic of discussion", "热议话题", "Online education has become a hot topic of discussion among parents and teachers."],
       ["have both pros and cons", "有利也有弊", "Living alone has both pros and cons: you get freedom, but you may also feel lonely."]
+    ]
+  },
+  {
+    id: "work", icon: "💼", name: "工作 · 职业与职场", tag: "Part 1 / 2 / 3",
+    items: [
+      ["land a job", "找到工作", "She worked hard on her portfolio and finally landed a job at a local design studio."],
+      ["climb the career ladder", "在职场上晋升", "He is willing to take extra training because he wants to climb the career ladder."],
+      ["work flexible hours", "弹性工作时间", "Many young people prefer to work flexible hours so they can balance study and life."],
+      ["a demanding job", "要求很高的工作", "Being a nurse is a demanding job, but it is also very rewarding."],
+      ["gain practical skills", "获得实用技能", "An internship helps students gain practical skills that cannot be learned from textbooks."],
+      ["work under pressure", "在压力下工作", "A good manager knows how to stay calm and help the team work under pressure."],
+      ["a supportive colleague", "乐于支持别人的同事", "Having a supportive colleague made my first month at the company much easier."],
+      ["career prospects", "职业前景", "I chose this major mainly because it offers good career prospects."]
+    ]
+  },
+  {
+    id: "family", icon: "👨‍👩‍👧", name: "家庭 · 童年与成长", tag: "Part 1 / 2",
+    items: [
+      ["a close-knit family", "关系紧密的家庭", "We are a close-knit family and we have dinner together almost every evening."],
+      ["spend quality time with", "高质量地陪伴……", "I try to spend quality time with my grandparents whenever I go back home."],
+      ["be brought up by", "由……抚养长大", "I was brought up by my grandparents in a small village."],
+      ["family traditions", "家庭传统", "Making dumplings together every Spring Festival is one of our family traditions."],
+      ["look after my younger brother", "照顾弟弟", "When my parents are busy, I help look after my younger brother."],
+      ["a strong bond between", "……之间紧密的联系", "There is a strong bond between my mother and me because we talk about everything."],
+      ["set a good example for", "为……树立好榜样", "My father sets a good example for me by keeping his promises."],
+      ["take after my mother", "像我妈妈", "People say I take after my mother because we both love reading."]
+    ]
+  },
+  {
+    id: "friends", icon: "🤝", name: "朋友 · 社交与相处", tag: "Part 1 / 2 / 3",
+    items: [
+      ["a lifelong friend", "一辈子的朋友", "Tom and I met in primary school and he has become a lifelong friend."],
+      ["keep in touch with", "和……常常联系", "Even though we live in different cities, we keep in touch with each other every week."],
+      ["have each other's backs", "互相支持、互相撑腰", "True friends have each other's backs when things get difficult."],
+      ["hit it off", "一见如故、聊得来", "We hit it off immediately because we both love playing badminton."],
+      ["make up after an argument", "吵架后和好", "Close friends usually make up after an argument because they value the relationship."],
+      ["a friend in need", "患难之交", "A friend in need is a friend indeed, and she proved it when I was ill."],
+      ["expand my social circle", "扩大社交圈", "Joining the drama club helped me expand my social circle at university."],
+      ["enjoy each other's company", "享受彼此的陪伴", "We don't need to do anything special — we just enjoy each other's company."]
+    ]
+  },
+  {
+    id: "music", icon: "🎵", name: "音乐 · 旋律与演出", tag: "Part 1 / 2 / 3",
+    items: [
+      ["an upbeat rhythm", "轻快的节奏", "The upbeat rhythm of the song always makes me feel more energetic."],
+      ["a catchy tune", "朗朗上口的旋律", "It has a catchy tune that stays in my head for the whole day."],
+      ["a live concert", "现场演唱会", "I have never been to a live concert, but I would love to experience one."],
+      ["play an instrument", "演奏乐器", "Learning to play an instrument helps children improve their concentration."],
+      ["release stress", "释放压力", "For me, listening to soft music after school is a great way to release stress."],
+      ["a talented singer", "有才华的歌手", "The song became popular because it was performed by a talented singer."],
+      ["background music", "背景音乐", "I usually put on some background music while I am doing housework."],
+      ["my music taste", "我的音乐品味", "My music taste is quite different from my brother's — he likes rock, while I prefer folk."]
+    ]
+  },
+  {
+    id: "sport", icon: "🏃", name: "运动 · 健康与坚持", tag: "Part 1 / 2 / 3",
+    items: [
+      ["keep fit", "保持健康", "I go jogging every morning mainly to keep fit and clear my head."],
+      ["work up a sweat", "运动出汗", "Playing basketball with my friends is a fun way to work up a sweat."],
+      ["a team player", "有团队精神的人", "Doing group sports taught me to be a better team player."],
+      ["push myself to the limit", "把自己逼到极限、挑战极限", "Running a half marathon was hard, but I wanted to push myself to the limit."],
+      ["recover from an injury", "从伤病中恢复", "It took him several months to recover from an injury to his knee."],
+      ["stay motivated", "保持动力", "I use a running app to track my progress and stay motivated."],
+      ["a relaxing outdoor activity", "放松的户外活动", "Cycling by the river is my favourite relaxing outdoor activity at weekends."],
+      ["build up stamina", "增强耐力", "Regular swimming helps me build up stamina and feel less tired."]
+    ]
+  },
+  {
+    id: "shopping", icon: "🛍️", name: "购物 · 消费与广告", tag: "Part 1 / 2 / 3",
+    items: [
+      ["bargain hunting", "淘便宜货", "My mother loves bargain hunting in the market on Sunday mornings."],
+      ["make ends meet", "收支平衡、维持生计", "Online shopping helps some families make ends meet by cutting daily costs."],
+      ["impulse buying", "冲动消费", "I often regret impulse buying clothes that I never actually wear."],
+      ["compare prices online", "网上比价", "It is wise to compare prices online before buying an expensive item."],
+      ["good value for money", "性价比高", "This laptop offers good value for money because it is light and reliable."],
+      ["a wide range of products", "种类繁多的商品", "The shopping mall offers a wide range of products under one roof."],
+      ["out of stock", "缺货", "The shoes I wanted were out of stock, so I ordered a similar pair."],
+      ["shop responsibly", "理性消费", "Young people are becoming more interested in shopping responsibly and choosing reusable products."]
+    ]
+  },
+  {
+    id: "weather", icon: "🌦️", name: "天气 · 季节与心情", tag: "Part 1 / 2",
+    items: [
+      ["a heatwave", "热浪", "During the heatwave last summer, we tried to stay indoors in the afternoon."],
+      ["pouring with rain", "下着倾盆大雨", "It was pouring with rain when I left the library, so I took a taxi."],
+      ["a gentle breeze", "微风", "We had a picnic by the lake with a gentle breeze and plenty of sunshine."],
+      ["freezing cold", "冷得要命", "The winter in the north can be freezing cold, so I always wear a thick coat."],
+      ["bright and sunny", "阳光明媚", "I love spring mornings because the weather is bright and sunny."],
+      ["unpredictable weather", "多变的天气", "The weather in the mountains is very unpredictable, so we always check the forecast."],
+      ["get caught in the rain", "淋雨", "I got caught in the rain on my way to class and had to change my clothes."],
+      ["perfect weather for", "适合……的好天气", "A cool autumn afternoon is perfect weather for a walk in the park."]
+    ]
+  },
+  {
+    id: "reading", icon: "📖", name: "阅读 · 书籍与故事", tag: "Part 1 / 2 / 3",
+    items: [
+      ["be hooked on a book", "迷上一本书", "I was so hooked on the novel that I finished it in two evenings."],
+      ["keep turning the pages", "一页接一页地读下去", "The story is so exciting that you just want to keep turning the pages."],
+      ["a page-turner", "引人入胜的书", "The book is a real page-turner, and I couldn't put it down."],
+      ["broaden my mind", "开阔思维", "Reading biographies helps me broaden my mind and understand different ways of living."],
+      ["develop a habit of reading", "养成阅读习惯", "I started to develop a habit of reading for twenty minutes every night."],
+      ["get lost in a story", "沉浸在故事里", "On a rainy afternoon, I like to make a cup of tea and get lost in a story."],
+      ["recommend a book to a friend", "向朋友推荐一本书", "When I finish a book I enjoy, I always recommend it to a friend."],
+      ["a classic novel", "经典小说", "I would recommend this classic novel to anyone who enjoys stories about family life."]
     ]
   }
 ];
