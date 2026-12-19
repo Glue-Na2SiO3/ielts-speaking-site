@@ -3038,6 +3038,13 @@ function buildReportMarkdown(p) {
     if (pn.disclaimer) lines.push('', `> ${pn.disclaimer}`);
     lines.push('');
   }
+  if (Array.isArray(p.followups) && p.followups.length) {
+    lines.push('## 考官追问', '');
+    p.followups.forEach((f, i) => {
+      lines.push(`${i + 1}. **${f.question_en || ''}**`, `   ${f.question_zh || ''}${f.tip ? '（' + f.tip + '）' : ''}`);
+    });
+    lines.push('');
+  }
   if (r.rewrite) lines.push('## 改写成可背版本', '', r.rewrite, '');
   if (p.sample) lines.push('## 示范答案', '', p.sample, '');
   return lines.join('\n') + '\n';
@@ -3074,6 +3081,7 @@ function resetAttempt(p) {
   p.history = null;
   p.finalText = '';
   p.micFailed = false;
+  p.followups = [];
   p.recStarted = false;
   p.phase = '';
   p.left = 0;
@@ -3617,6 +3625,14 @@ function renderPracticeModal() {
           <h4>下一步改这里</h4>
           <ul>${r.bad.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
         </div>
+        <div class="report-block followup-block">
+          <h4 class="report-h4">🎤 考官追问<span class="hist-tip">像真考官一样顺着你的回答往下问</span></h4>
+          <div id="followupBox" class="followup-box"></div>
+          <div class="rec-row">
+            <button class="btn ghost mini" id="followupBtn" type="button">🎤 让考官追问</button>
+            <button class="btn ghost mini" id="followupSpeakBtn" type="button">▶ 听考官读题</button>
+          </div>
+        </div>
         ${(() => {
           const dIssues = Array.isArray(r.issues) ? r.issues : [];
           const dUps = Array.isArray(r.upgrades) ? r.upgrades : [];
@@ -3691,6 +3707,15 @@ function renderPracticeModal() {
         </div>
       </div>`;
     $('#mClose').onclick = closePractice;
+    renderFollowupBox(p, false);
+    const followupBtn = $('#followupBtn');
+    if (followupBtn) followupBtn.onclick = () => askFollowup(p);
+    const followupSpeakBtn = $('#followupSpeakBtn');
+    if (followupSpeakBtn) followupSpeakBtn.onclick = () => {
+      const list = p.followups || [];
+      if (!list.length) { toast('先点「让考官追问」拿到问题'); return; }
+      speak(list[list.length - 1].question_en, followupSpeakBtn);
+    };
     const downloadMdBtn = $('#downloadMdBtn');
     if (downloadMdBtn) downloadMdBtn.onclick = () => {
       const blob = new Blob([buildReportMarkdown(p)], { type: 'text/markdown;charset=utf-8' });
@@ -4270,6 +4295,96 @@ function findFillers(t) {
         (before.endsWith(',') && /^[.!?]/.test(after))) hits.push('like');
   }
   return hits;
+}
+
+/* ---------------- 考官追问（v3.7）：大模型 / 服务端离线模板 + 本地离线兜底 + 打字机动画 ---------------- */
+const FU_STOP = new Set('this that these those there their them then than they with from your yours about would could should really because which while where when what have has had been being were was are is am will just very much many some more most also like people think thing things good well make makes made take takes took time times know want need such only even still into over after before every always usually often sometimes never here other another first last year years day days going gets got can cannot dont im its you yourself myself'.split(' '));
+function localFollowup(p, asked) {
+  const text = String((p && (p.finalText || p.transcript)) || '');
+  const words = (text.toLowerCase().match(/[a-z][a-z'’-]{3,}/g) || []).map(w => w.replace(/^['’-]+|['’-]+$/g, '')).filter(w => w.length >= 4 && !FU_STOP.has(w));
+  const freq = {};
+  words.forEach(w => { const b = w.length > 6 && w.endsWith('ing') ? w.slice(0, -3) : (w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w); if (b.length >= 4 && !FU_STOP.has(b)) freq[b] = (freq[b] || 0) + 1; });
+  const kws = Object.keys(freq).sort((a, b) => (freq[b] * 2 + Math.min(b.length, 10)) - (freq[a] * 2 + Math.min(a.length, 10)));
+  const kwsUse = kws.slice(0, 3).length ? kws.slice(0, 3) : ['that'];
+  const part = p && p.p2 ? 2 : (state.view === 'part3' ? 3 : 1);
+  const tpl = part === 2 ? [
+    ['You talked about {kw}. Why was that experience so memorable for you?', '你讲到了 {kw}。为什么那段经历让你印象这么深？', '抓一个细节：当时的画面 / 一句话 / 一种感受。'],
+    ['What would you do differently if you could experience {kw} again?', '如果能重新经历一次 {kw}，你会有什么不同的做法？', '用 If I could…, I would… 的虚拟语气。'],
+    ['How did {kw} affect the people who were with you?', '当时的 {kw} 对和你在一起的人有什么影响？', '把镜头分一点给别人，答案会更立体。'],
+  ] : part === 3 ? [
+    ['Why do you think {kw} has become more common in recent years?', '你觉得为什么近年来 {kw} 越来越常见？', '用「观点 → 原因 → 例子 → 让步」四步展开。'],
+    ['How might {kw} change in the future?', '未来 {kw} 可能会发生什么变化？', '用 I think it will… 预测，并补一句原因。'],
+    ['What are the advantages and disadvantages of {kw}?', '{kw} 有什么优点和缺点？', '用 On the one hand… On the other hand… 做平衡。'],
+    ['Should schools or governments pay more attention to {kw}? Why?', '学校或政府应该更重视 {kw} 吗？为什么？', '给出一个具体建议（for example, schools could…）。'],
+  ] : [
+    ['You mentioned {kw}. Could you tell me a bit more about it?', '你提到了 {kw}，能再多说一点吗？', '用 2–3 句补一个具体细节：什么时候、和谁。'],
+    ['Why is {kw} important to you?', '为什么 {kw} 对你很重要？', '先给直接原因，再补一个小例子。'],
+    ['How often do you do or experience {kw}? Has it changed since you were younger?', '你多久会有一次 {kw} 相关的经历？和小时候相比有变化吗？', '用 usually / these days 对比过去，注意时态。'],
+    ['Is {kw} something you would recommend to a friend? Why or why not?', '你会把 {kw} 推荐给朋友吗？为什么？', '先表态，再给理由和一个让步。'],
+  ];
+  const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const askedSet = new Set((asked || []).map(norm));
+  for (const kw of kwsUse) {
+    for (const [en, zh, tip] of tpl) {
+      const q = en.replace(/\{kw\}/g, kw);
+      if (!askedSet.has(norm(q))) return { question_en: q, question_zh: zh.replace(/\{kw\}/g, kw), tip, engine: 'rule', part, keyword: kw, source: 'local' };
+    }
+  }
+  return { question_en: 'Can you give me a specific example about that?', question_zh: '能结合你自己的经历，再具体说说吗？', tip: '给一个真实的小例子，比泛泛而谈更加分。', engine: 'rule', part, keyword: kwsUse[0], source: 'local' };
+}
+function renderFollowupBox(p, animate) {
+  const box = document.getElementById('followupBox');
+  const speakBtn = document.getElementById('followupSpeakBtn');
+  if (!box) return;
+  const list = (p && Array.isArray(p.followups)) ? p.followups : [];
+  if (speakBtn) speakBtn.disabled = !list.length;
+  if (!list.length) {
+    box.innerHTML = '<div class="followup-empty">点「让考官追问」，考官会顺着你刚才的回答追问一个问题（Part 3 风格）；可以连点几个，练临场反应。</div>';
+    return;
+  }
+  const f = list[list.length - 1];
+  const srcTag = f.engine === 'llm' ? 'AI 考官' : '离线考官模板';
+  box.innerHTML = `<div class="followup-card">
+    <div class="followup-meta">${list.length > 1 ? '第 ' + list.length + ' 个追问' : '考官追问'} · ${esc(srcTag)}${f.keyword ? ' · 关键词：' + esc(f.keyword) : ''}</div>
+    <div class="followup-en" id="followupEn"></div>
+    <div class="followup-zh">${esc(f.question_zh || '')}</div>
+    ${f.tip ? `<div class="followup-tip">💡 ${esc(f.tip)}</div>` : ''}
+    ${f.fallback_reason ? `<div class="hint-line">${esc(f.fallback_reason)}</div>` : ''}
+  </div>`;
+  const enEl = document.getElementById('followupEn');
+  const full = String(f.question_en || '');
+  if (!enEl) return;
+  if (!animate) { enEl.textContent = full; return; }
+  let i = 0;
+  enEl.textContent = '';
+  enEl.classList.add('typing');
+  const timer = setInterval(() => {
+    if (!enEl.isConnected || practiceState !== p) { clearInterval(timer); return; }
+    i = Math.min(full.length, i + Math.max(1, Math.ceil(full.length / 36)));
+    enEl.textContent = full.slice(0, i);
+    if (i >= full.length) { clearInterval(timer); enEl.classList.remove('typing'); }
+  }, 30);
+}
+async function askFollowup(p) {
+  const text = String((p && (p.finalText || p.transcript)) || '').trim();
+  if (!text) { toast('先写 / 说一点内容再让考官追问'); return; }
+  const btn = document.getElementById('followupBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '考官思考中…'; }
+  const asked = (p.followups || []).map(f => f.question_en);
+  let f = null;
+  try {
+    if (API.on) f = await apiSend('POST', '/api/followup', { question_id: answerKey(p.topic.id, p.qi), transcript: text, asked });
+    else f = localFollowup(p, asked);
+  } catch (e) {
+    f = localFollowup(p, asked);
+    f.fallback_reason = '后端未响应，已用本机离线追问模板';
+  }
+  if (practiceState !== p) return;
+  p.followups = Array.isArray(p.followups) ? p.followups : [];
+  p.followups.push(f);
+  renderFollowupBox(p, true);
+  const b2 = document.getElementById('followupBtn');
+  if (b2) { b2.disabled = false; b2.textContent = '🎤 换一个追问'; }
 }
 
 function analyze(text, sample) {

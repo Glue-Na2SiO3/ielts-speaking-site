@@ -606,3 +606,171 @@ def review(question: dict, transcript: str, band_hint: str = "", uid: int | None
             result["fallback_reason"] = reason
         return result
 
+
+# ---------------- 考官追问（v3.7）：大模型顺着回答追问，无 Key / 失败时用离线模板 ----------------
+FOLLOWUP_STOP = {
+    "this", "that", "these", "those", "there", "their", "them", "then", "than", "they", "with", "from",
+    "your", "yours", "about", "would", "could", "should", "really", "because", "which", "while", "where",
+    "when", "what", "with", "have", "has", "had", "been", "being", "were", "was", "are", "is", "am", "will",
+    "just", "very", "much", "many", "some", "more", "most", "also", "like", "people", "think", "thing",
+    "things", "good", "well", "make", "makes", "made", "take", "takes", "took", "time", "times", "know",
+    "want", "need", "much", "such", "only", "even", "still", "into", "over", "after", "before", "every",
+    "always", "usually", "often", "sometimes", "never", "here", "there", "other", "another", "first",
+    "last", "year", "years", "day", "days", "going", "get", "gets", "got", "can", "cannot", "dont", "don't",
+    "im", "i'm", "its", "it's", "you", "yourself", "myself", "himself", "herself", "ourselves",
+}
+FOLLOWUP_TEMPLATES = {
+    1: [
+        ("You mentioned {kw}. Could you tell me a bit more about it?", "你提到了 {kw}，能再多说一点吗？",
+         "用 2–3 句补一个具体细节：什么时候、和谁、发生了什么。"),
+        ("Why is {kw} important to you?", "为什么 {kw} 对你很重要？",
+         "先给直接原因（the main reason is that…），再补一个小例子。"),
+        ("How often do you do or experience {kw}? Has it changed since you were younger?",
+         "你多久会有一次 {kw} 相关的经历？和你小时候相比有变化吗？",
+         "用 usually / these days 对比过去，注意时态。"),
+        ("Is {kw} something you would recommend to a friend? Why or why not?",
+         "你会把 {kw} 推荐给朋友吗？为什么？",
+         "先表态，再给理由和一个让步（That said…）。"),
+    ],
+    2: [
+        ("You talked about {kw}. Why was that experience so memorable for you?",
+         "你讲到了 {kw}。为什么那段经历让你印象这么深？",
+         "抓一个细节：当时的一个画面 / 一句话 / 一种感受。"),
+        ("What would you do differently if you could experience {kw} again?",
+         "如果能重新经历一次 {kw}，你会有什么不同的做法？",
+         "用 If I could…, I would… 的虚拟语气。"),
+        ("How did {kw} affect the people who were with you?",
+         "当时的 {kw} 对和你在一起的人有什么影响？",
+         "把镜头分一点给别人，答案会更立体。"),
+        ("Would you recommend {kw} to other students? Why?",
+         "你会把 {kw} 推荐给其他学生吗？为什么？",
+         "用一句感受收束：So overall, …"),
+    ],
+    3: [
+        ("Why do you think {kw} has become more common in recent years?",
+         "你觉得为什么近年来 {kw} 越来越常见？",
+         "用「观点 → 原因 → 例子 → 让步」四步展开。"),
+        ("How might {kw} change in the future?", "未来 {kw} 可能会发生什么变化？",
+         "用 I think it will… / It might… 预测，并补一句原因。"),
+        ("Do you think everyone experiences {kw} in the same way?",
+         "你觉得每个人对 {kw} 的体验都一样吗？",
+         "先分情况：It depends on… / For younger people…"),
+        ("What are the advantages and disadvantages of {kw}?",
+         "{kw} 有什么优点和缺点？",
+         "用 On the one hand… On the other hand… 做平衡。"),
+        ("Should schools or governments pay more attention to {kw}? Why?",
+         "学校或政府应该更重视 {kw} 吗？为什么？",
+         "给出一个具体建议（for example, schools could…）。"),
+    ],
+}
+FOLLOWUP_SYSTEM = """你是雅思口语考官。请顺着考生刚才的回答，追问一个自然的英文问题（像 Part 3 讨论，最多 25 个词）。
+只输出一个 JSON 对象，不要解释：
+{"question_en": "英文追问", "question_zh": "中文翻译", "tip": "一句中文答题提示"}
+要求：问题必须与考生回答中的具体内容（人物、地点、原因、例子）直接相关；不要重复已经问过的问题；不要问太宽泛的套话；语言难度贴近雅思 6–7.5 分场景。"""
+
+
+def _norm_q(s: str) -> str:
+    return re.sub(r"[^a-z0-9\u4e00-\u9fff]+", " ", str(s or "").lower()).strip()
+
+
+def _transcript_keywords(text: str, limit: int = 4) -> list[str]:
+    words = [w.lower() for w in re.findall(r"[A-Za-z][A-Za-z'’-]{3,}", text or "")]
+    freq: dict[str, int] = {}
+    order: list[str] = []
+    for w in words:
+        base = w.strip("'’-")
+        if len(base) < 4 or base in FOLLOWUP_STOP:
+            continue
+        if base.endswith("ing") and len(base) > 6:
+            base = base[:-3] or base
+        if base.endswith("s") and not base.endswith("ss") and len(base) > 4:
+            base = base[:-1]
+        if base in FOLLOWUP_STOP or len(base) < 4:
+            continue
+        if base not in freq:
+            order.append(base)
+            freq[base] = 0
+        freq[base] += 1
+    ranked = sorted(order, key=lambda w: (-(freq[w] * 2 + min(len(w), 10)), order.index(w)))
+    return ranked[:limit] or ["that"]
+
+
+def offline_followup(question: dict, transcript: str, asked: list[str], part: int) -> dict:
+    """不依赖模型的追问：从回答里挑关键词 + 按 Part 选模板，并避开已问过的问题。"""
+    templates = FOLLOWUP_TEMPLATES.get(part, FOLLOWUP_TEMPLATES[3])
+    asked_norm = {_norm_q(x) for x in (asked or []) if str(x).strip()}
+    kws = _transcript_keywords(transcript)
+    for kw in kws:
+        for i, (en_t, zh_t, tip) in enumerate(templates):
+            en = en_t.format(kw=kw)
+            n = _norm_q(en)
+            if n not in asked_norm:
+                return {
+                    "question_en": en,
+                    "question_zh": zh_t.format(kw=kw),
+                    "tip": tip,
+                    "engine": "rule",
+                    "part": part,
+                    "keyword": kw,
+                    "source": "template",
+                }
+    # 所有模板都用过：追加一个不同的角度（仍然避开完全重复）
+    kw = kws[0]
+    base = templates[len(asked or []) % len(templates)][0].format(kw=kw)
+    for suffix in ("Can you give me a specific example?", "What do you think about that?", "How do you feel about that?"):
+        en = f"{base} {suffix}"
+        if _norm_q(en) not in asked_norm:
+            return {
+                "question_en": en,
+                "question_zh": "能结合你自己的经历，再具体说说吗？",
+                "tip": "给一个真实的小例子，比泛泛而谈更加分。",
+                "engine": "rule",
+                "part": part,
+                "keyword": kw,
+                "source": "template",
+            }
+    return {"question_en": base, "question_zh": "关于这个话题，你还有什么想补充的吗？",
+            "tip": "用一句感受收束你的回答。", "engine": "rule", "part": part, "keyword": kw, "source": "template"}
+
+
+def make_followup(question: dict, transcript: str, asked: list[str] | None = None, uid: int | None = None) -> dict:
+    """先试大模型追问，失败 / 未配置时回退离线模板。"""
+    asked = [str(x).strip()[:300] for x in (asked or []) if str(x).strip()][-8:]
+    try:
+        part = int(question.get("part") or 0)
+    except (TypeError, ValueError):
+        part = 0
+    if part not in (1, 2, 3):
+        # 题库 questions 表没有 part 列：按 topic_id 前缀推断（p1- / p2- / p3- / 自建 u2c2-）
+        tid = str(question.get("topic_id") or question.get("id") or "")
+        m = re.match(r"^(?:p|u\d+c)([123])-", tid)
+        part = int(m.group(1)) if m else 1
+    fb = offline_followup(question, transcript, asked, part)
+    q_zh = question.get("q_zh") or question.get("cue") or ""
+    q_en = question.get("q_en") or ""
+    user = f"""当前题目（中文）：{q_zh}
+当前题目（英文）：{q_en}
+考生刚才的回答：
+{(transcript or "").strip()[:3000]}
+已经问过的追问（不要重复）：
+{chr(10).join("- " + x for x in asked) if asked else "（还没有）"}
+请输出一个顺着回答的英文追问 JSON。"""
+    try:
+        raw = llm.chat_json(FOLLOWUP_SYSTEM, user, uid=uid)
+        if not isinstance(raw, dict):
+            raise ValueError("模型返回格式不对")
+        en = " ".join(str(raw.get("question_en") or "").split())[:300]
+        zh = " ".join(str(raw.get("question_zh") or "").split())[:300]
+        tip = " ".join(str(raw.get("tip") or "").split())[:160]
+        if not en or not zh or not re.search(r"[A-Za-z]", en) or len(en) < 8:
+            raise ValueError("模型返回的追问不完整")
+        if any(_norm_q(en) == _norm_q(a) for a in asked):
+            raise ValueError("模型重复了已经问过的问题")
+        return {"question_en": en, "question_zh": zh, "tip": tip or "用 2–3 句回答，并给一个具体例子。",
+                "engine": "llm", "part": part, "keyword": fb.get("keyword"), "source": "llm"}
+    except Exception as e:  # noqa: BLE001
+        reason = str(e)[:200]
+        if "未配置模型或密钥" not in reason:
+            fb["fallback_reason"] = reason
+        return fb
+

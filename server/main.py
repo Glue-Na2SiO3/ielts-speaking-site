@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.6.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.7.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -656,6 +656,12 @@ class ReviewIn(BaseModel):
     speech: dict | None = None
 
 
+class FollowupIn(BaseModel):
+    question_id: str
+    transcript: str = Field(default="", max_length=8000)
+    asked: list[str] = Field(default_factory=list)
+
+
 @app.post("/api/review", dependencies=[Depends(auth)])
 def review(body: ReviewIn, uid: int = Depends(current_user)):
     row = db.question(body.question_id)
@@ -679,6 +685,21 @@ def review(body: ReviewIn, uid: int = Depends(current_user)):
     report_id = db.save_report(uid, body.question_id, text, report)
     report["id"] = report_id
     return report
+
+
+@app.post("/api/followup", dependencies=[Depends(auth)])
+def followup(body: FollowupIn, uid: int = Depends(current_user)):
+    """考官追问：顺着考生刚才的回答追问一个问题（大模型优先，失败 / 无 Key 回退离线模板）。"""
+    row = db.question(body.question_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="题目不存在")
+    text = (body.transcript or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="先用一两句话回答，再让考官追问")
+    asked = [x.strip()[:300] for x in (body.asked or []) if isinstance(x, str) and x.strip()][-8:]
+    out = scoring.make_followup(row, text, asked, uid=uid)
+    out["asked_count"] = len(asked)
+    return out
 
 
 @app.get("/api/reports/{report_id}", dependencies=[Depends(auth)])
