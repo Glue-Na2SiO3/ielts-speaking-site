@@ -34,7 +34,7 @@ check("X-Content-Type-Options: nosniff", h.get("x-content-type-options") == "nos
 check("Referrer-Policy: no-referrer", h.get("referrer-policy") == "no-referrer", h.get("referrer-policy"))
 check("X-Frame-Options: SAMEORIGIN", h.get("x-frame-options") == "SAMEORIGIN", h.get("x-frame-options"))
 check("API Cache-Control: no-store", "no-store" in (h.get("cache-control") or ""), h.get("cache-control"))
-check("health 版本号已更新", json.loads(body).get("version") == "3.9.0", json.loads(body).get("version"))
+check("health 版本号已更新", json.loads(body).get("version") == "3.10.0", json.loads(body).get("version"))
 
 print("== 静态页面安全头 ==")
 s, body, h = raw_get("/")

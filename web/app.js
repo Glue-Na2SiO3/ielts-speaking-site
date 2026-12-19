@@ -5700,11 +5700,13 @@ function openIntensiveSheet(title, text, source) {
   const sampleText = normPhrase(text).slice(0, 1200);
   const saved = phraseHas(sampleText);
   const shadow = { rec: null, stream: null, recs: {}, activeIdx: -1, playingIdx: -1, audio: null, startedAt: 0, closed: false };
+  let intToken = 0, intAllOn = false, intSingleIdx = -1;   // v3.10：逐句高亮 + 连播停止
   const opsHTML = (i) => {
     const rec = shadow.recs[i];
     const recActive = shadow.activeIdx === i && shadow.rec;
     const playing = shadow.playingIdx === i;
-    return `<button class="btn ghost mini int-play" type="button" data-i="${i}" title="听示范朗读这一句">▶ 听</button>
+    const singleOn = !intAllOn && intSingleIdx === i;
+    return `<button class="btn ghost mini int-play${singleOn ? ' speaking' : ''}" type="button" data-i="${i}" title="${singleOn ? '停止朗读这一句' : '听示范朗读这一句'}">${singleOn ? '■ 停止' : '▶ 听'}</button>
       ${rec ? `<button class="btn ghost mini int-mine${playing ? ' speaking' : ''}" type="button" data-i="${i}" title="听我自己的跟读录音">${playing ? '■ 停止' : '▶ 我的'}</button>` : ''}
       <button class="btn ghost mini int-rec${recActive ? ' speaking' : ''}" type="button" data-i="${i}" title="录下自己的跟读，再和示范对比">${recActive ? '■ 停止' : (rec ? '🎤 重录' : '🎤 跟读')}</button>
       ${rec ? `<button class="btn ghost mini int-recdel" type="button" data-i="${i}" title="删掉这一段跟读录音">×</button>` : ''}
@@ -5735,11 +5737,68 @@ function openIntensiveSheet(title, text, source) {
   const blindEl = box.querySelector('#intBlind');
   const listEl = box.querySelector('#intList');
   let intSlow = false;
-  const say = (txt, btn) => {
-    if (!intSlow) { speak(txt, btn); return; }
+  const clearRowPlaying = () => box.querySelectorAll('.int-row.playing').forEach(r => r.classList.remove('playing'));
+  const stopIntSpeech = () => {
+    intToken++;
+    clearRowPlaying();
+    const ab = box.querySelector('#intAllBtn');
+    if (ab) { ab.textContent = '▶ 连播全文'; ab.classList.remove('speaking'); }
+    const old = intSingleIdx;
+    intAllOn = false; intSingleIdx = -1;
+    if (old >= 0) paintRow(old);
+    try { stopSpeak(true); } catch (e) {}
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+  };
+  /* 逐句朗读队列：高亮当前句（示范回答逐句高亮），连播可再点一次停止 */
+  const speakSeq = (idxs, allBtn) => {
+    if (!('speechSynthesis' in window) || !window.SpeechSynthesisUtterance) { toast('当前浏览器不支持朗读，建议用 Edge 或 Chrome 打开'); return; }
+    const wasAll = !!(allBtn && intAllOn);
+    stopIntSpeech();
+    if (wasAll) return;
+    const token = intToken;
+    const synth = window.speechSynthesis;
     const pref = Object.assign({}, voicePref());
-    pref.rate = Math.max(0.6, Math.min(1.3, pref.rate * 0.75));
-    speak(txt, btn, { pref });
+    if (intSlow) pref.rate = Math.max(0.6, Math.min(1.3, pref.rate * 0.75));
+    if (allBtn) { intAllOn = true; allBtn.textContent = '■ 停止连播'; allBtn.classList.add('speaking'); }
+    else { intSingleIdx = idxs[0]; paintRow(idxs[0]); }
+    let pos = 0;
+    const finish = () => {
+      if (token !== intToken) return;
+      intToken++;
+      clearRowPlaying();
+      const ab = box.querySelector('#intAllBtn');
+      if (ab) { ab.textContent = '▶ 连播全文'; ab.classList.remove('speaking'); }
+      const old = intSingleIdx;
+      intAllOn = false; intSingleIdx = -1;
+      if (old >= 0) paintRow(old);
+    };
+    const next = () => {
+      if (token !== intToken) return;
+      if (pos >= idxs.length) { finish(); return; }
+      const i = idxs[pos++];
+      clearRowPlaying();
+      const row = box.querySelector(`.int-row[data-i="${i}"]`);
+      if (row) {
+        row.classList.add('playing');
+        try { row.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+      }
+      const u = new window.SpeechSynthesisUtterance(sents[i]);
+      let picked = null;
+      try { picked = matchVoice(pref); } catch (e) {}
+      if (picked) u.voice = picked;
+      u.lang = picked ? picked.lang : (pref.lang === 'auto' ? 'en-US' : pref.lang);
+      u.rate = pref.rate; u.pitch = 1;
+      u.onend = () => { if (token !== intToken) return; next(); };
+      u.onerror = (ev) => {
+        if (token !== intToken) return;
+        const err = ev && ev.error;
+        if (err === 'interrupted' || err === 'canceled') return;
+        next();
+      };
+      try { synth.speak(u); } catch (e) { finish(); }
+    };
+    try { if (synth.paused) synth.resume(); } catch (e) {}
+    next();
   };
 
   const applyBlind = () => {
@@ -5770,7 +5829,10 @@ function openIntensiveSheet(title, text, source) {
     }
     applyBlind();
     const play = row.querySelector('.int-play');
-    if (play) play.onclick = () => say(sents[i], play);
+    if (play) play.onclick = () => {
+      if (row.classList.contains('playing')) { stopIntSpeech(); return; }
+      speakSeq([i], null);
+    };
     const rev = row.querySelector('.int-reveal');
     if (rev) rev.onclick = () => { row.classList.toggle('revealed'); applyBlind(); };
     const mine = row.querySelector('.int-mine');
@@ -5863,11 +5925,13 @@ function openIntensiveSheet(title, text, source) {
     speedBtn.classList.toggle('saved', intSlow);
     toast(intSlow ? '已切换慢速 0.75×，适合逐词模仿语调' : '已恢复你在设置里选定的朗读语速');
   };
-  box.querySelector('#intAllBtn').onclick = () => { const b = box.querySelector('#intAllBtn'); say(sents.join(' '), b); };
+  box.querySelector('#intAllBtn').onclick = () => speakSeq(sents.map((_, i) => i), box.querySelector('#intAllBtn'));
   box.querySelector('#intSaveBtn').onclick = () => addPhrase(sampleText, source || '示范答案', box.querySelector('#intSaveBtn'));
 
   intensiveCleanup = () => {
     shadow.closed = true;
+    intToken++;
+    try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
     try { if (shadow.rec && shadow.rec.state !== 'inactive') shadow.rec.stop(); } catch (e) {}
     try { if (shadow.stream) shadow.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
     try { if (shadow.audio) shadow.audio.pause(); } catch (e) {}
