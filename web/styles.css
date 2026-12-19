@@ -1714,3 +1714,35 @@ details > summary{transition:color .15s ease;}
 .ph-filter select{border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);padding:8px 10px;font:inherit;font-size:12.5px;outline:none;cursor:pointer;max-width:180px;}
 .ph-filter select:focus{border-color:var(--accent);}
 @media (max-width:560px){.ph-filter input[type="search"]{flex:1 1 100%;}.ph-filter select{flex:1;max-width:none;}}
+
+/* ---------- v3.25 四套主题对比度审计 ---------- */
+/* 辅助文字 --ink-3 原来偏浅（对卡片底色约 2.8–3.4:1），四套主题统一压深到 ≥ 4.7:1；
+   快速点评 / 薄弱标记等暖色硬编码改为主题变量，冷色与紫色主题下不再突兀；发音分数用 accent-ink 提升对比度 */
+:root{
+  --ink-3:#756D5B;
+  --quick-bg:#FFFBF4; --quick-line:#EAD9C2;
+  --tag-warm-bg:#FBF0E3; --tag-warm-line:#E3C79F; --tag-warm-ink:#8A5418;
+  --danger-ink:#A8432C;
+}
+html[data-theme="forest"]{
+  --ink-3:#5F725A;
+  --quick-bg:#F4F9ED; --quick-line:#CFE0BF;
+  --tag-warm-bg:#EAF1DF; --tag-warm-line:#C4D7B6; --tag-warm-ink:#2F5336;
+}
+html[data-theme="ocean"]{
+  --ink-3:#586D77;
+  --quick-bg:#F0F7FA; --quick-line:#C9DEE9;
+  --tag-warm-bg:#E7F1F6; --tag-warm-line:#BFD7E3; --tag-warm-ink:#2D5367;
+}
+html[data-theme="dusk"]{
+  --ink-3:#665863;
+  --quick-bg:#FAF3F8; --quick-line:#E2CCE4;
+  --tag-warm-bg:#F5EAF5; --tag-warm-line:#DBC4DF; --tag-warm-ink:#5D4061;
+}
+.mode-badge.quick{background:var(--tag-warm-bg);border-color:var(--tag-warm-line);color:var(--tag-warm-ink);}
+.mark-chip.weak.on{background:var(--tag-warm-bg);border-color:var(--tag-warm-line);color:var(--tag-warm-ink);}
+.mark-chip:hover{border-color:var(--accent);color:var(--accent-ink);}
+.report-quick{background:var(--quick-bg);border-color:var(--quick-line);}
+.pron-score{color:var(--accent-ink);}
+.diag-wrong{color:var(--danger-ink);}
+.ph-del.armed{color:var(--danger-ink);background:var(--quick-bg);}
