@@ -61,6 +61,7 @@ DEFAULT_SCRIPTS = [
     "tools/test_pack.py",
     "tools/test_extras.py",
     "tools/test_offline_review.py",
+    "tools/smoke_release.py",
 ]
 
 

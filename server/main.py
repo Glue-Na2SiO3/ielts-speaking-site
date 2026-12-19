@@ -46,7 +46,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.30.0", lifespan=lifespan)
+app = FastAPI(title="慢慢说 · 雅思口语练习", version="3.31.0", lifespan=lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=800)
 app.add_middleware(
@@ -70,7 +70,7 @@ async def security_headers(request, call_next):
     elif path in ("/", "/index.html"):
         # 入口页每次确认，保证能拿到最新 ?v= 版本号
         response.headers["Cache-Control"] = "no-cache"
-    elif path in ("/data.js", "/app.js", "/styles.css", "/extras.js"):
+    elif path in ("/data.js", "/app.js", "/styles.css", "/extras.js", "/offline_review.js"):
         # 带 ?v= 版本号的静态资源可以长缓存（一年、immutable）；无版本号仍每次确认，避免旧缓存
         if "v=" in (request.url.query or ""):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
