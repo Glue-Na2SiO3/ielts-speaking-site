@@ -3056,6 +3056,15 @@ function resetAttempt(p) {
   releaseHistAudio(p);
   p.audioUrl = '';
   p.audioBlob = null;
+  p.trimSourceBlob = null;
+  p.trimmed = false;
+  p.trimStart = 0;
+  p.trimEnd = 0;
+  p.audioDuration = 0;
+  p.durProbing = false;
+  p.trimOpen = false;
+  p.playRate = 1;
+  p.uploadSeq = (p.uploadSeq || 0) + 1;
   p.recordingId = null;
   p.transcript = '';
   p.speech = null;
@@ -3208,6 +3217,29 @@ function renderPracticeModal() {
           <button type="button" class="rate-btn" data-rate="1.25">1.25×</button>
           <button type="button" class="rate-btn" data-rate="1.5">1.5×</button>
         </div>
+        ${p.audioBlob ? (() => {
+          const dur = Number(p.audioDuration) > 0 ? Number(p.audioDuration) : 0;
+          const st = dur ? Math.max(0, Math.min(Number(p.trimStart) || 0, Math.max(0, dur - 0.2))) : 0;
+          const rawEn = dur ? (Number(p.trimEnd) > 0 ? Number(p.trimEnd) : dur) : 0;
+          const en = dur ? Math.max(st + Math.min(0.2, dur), Math.min(rawEn, dur)) : 0;
+          const avail = p.audioDuration === -1;
+          return `<details class="trim-box" id="trimBox"${p.trimOpen ? ' open' : ''}>
+          <summary>✂️ 裁剪录音（去掉开头 / 结尾多余部分）${p.trimmed ? ' · 已裁剪' : ''}</summary>
+          <div id="trimBody">
+            ${avail ? '<div class="trim-meta">这段录音读不出时长（浏览器不支持解码），不能裁剪，可直接回放 / 重录。</div>' : (!dur ? '<div class="trim-meta" id="trimMeta">正在读取录音时长，稍等…</div>' : `
+            <div class="trim-grid">
+              <label>开始 <input type="range" id="trimStart" min="0" max="${dur.toFixed(1)}" step="0.1" value="${st.toFixed(1)}"><b id="trimStartVal">${st.toFixed(1)}s</b></label>
+              <label>结束 <input type="range" id="trimEnd" min="0" max="${dur.toFixed(1)}" step="0.1" value="${en.toFixed(1)}"><b id="trimEndVal">${en.toFixed(1)}s</b></label>
+            </div>
+            <div class="trim-meta" id="trimMeta">原长 ${dur.toFixed(1)} 秒 · 选中 ${(en - st).toFixed(1)} 秒${p.trimmed ? ' · 当前已是裁剪后的 WAV' : ''}</div>
+            <div class="rec-row">
+              <button class="btn ghost mini" id="trimPreviewBtn" type="button">▶ 试听选中片段</button>
+              <button class="btn ghost mini" id="trimApplyBtn" type="button"${(en - st) < 0.2 ? ' disabled' : ''}>✂️ 应用裁剪</button>
+              ${p.trimSourceBlob ? '<button class="btn ghost mini" id="trimResetBtn" type="button">↺ 还原原录音</button>' : ''}
+            </div>`)}
+          </div>
+        </details>`;
+        })() : ''}
         <textarea id="saidText" placeholder="Type what you said..." style="width:100%;min-height:150px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);padding:12px 14px;font-family:Georgia,serif;font-size:14px;line-height:1.9;outline:none;resize:vertical"></textarea>
         <div class="hint-line" id="asrHint" style="margin-top:8px">${p.audioBlob ? '录音已就绪' : (p.micFailed ? '麦克风没开，这次手写也可以' : '本次没有录音，可直接输入')}</div>
         <div class="rec-row">
@@ -3238,6 +3270,103 @@ function renderPracticeModal() {
         m.querySelectorAll('#saidRateRow .rate-btn').forEach(x => x.classList.toggle('on', x === rb));
       };
     });
+    /* ---- 录音裁剪：读时长 → 两个滑块 → 试听 / 应用 / 还原 ---- */
+    const trimBox = $('#trimBox');
+    if (trimBox) trimBox.ontoggle = () => { p.trimOpen = trimBox.open; };
+    if (p.audioBlob && !p.audioDuration && !p.durProbing) {
+      p.durProbing = true;
+      probeAudioDuration(p.audioBlob).then(d => {
+        p.durProbing = false;
+        p.audioDuration = d > 0 ? d : -1;
+        if (practiceState === p && p.stage === 'collect' && p.audioBlob) renderPracticeModal();
+      });
+    }
+    const trimStart = $('#trimStart'), trimEnd = $('#trimEnd');
+    if (trimStart && trimEnd && au) {
+      const dur = Number(p.audioDuration) || 0;
+      const syncTrim = () => {
+        let a = Number(trimStart.value) || 0;
+        let b = Number(trimEnd.value) || 0;
+        if (b - a < 0.2) { b = Math.min(dur, a + 0.2); trimEnd.value = b.toFixed(1); }
+        if (b - a < 0.2) { a = Math.max(0, b - 0.2); trimStart.value = a.toFixed(1); }
+        p.trimStart = a; p.trimEnd = b;
+        const sv = $('#trimStartVal'), ev = $('#trimEndVal'), meta = $('#trimMeta');
+        if (sv) sv.textContent = a.toFixed(1) + 's';
+        if (ev) ev.textContent = b.toFixed(1) + 's';
+        if (meta) meta.textContent = `原长 ${dur.toFixed(1)} 秒 · 选中 ${(b - a).toFixed(1)} 秒${p.trimmed ? ' · 当前已是裁剪后的 WAV' : ''}`;
+        const applyBtn = $('#trimApplyBtn');
+        if (applyBtn) applyBtn.disabled = (b - a) < 0.2;
+      };
+      trimStart.oninput = syncTrim;
+      trimEnd.oninput = syncTrim;
+      const previewBtn = $('#trimPreviewBtn');
+      if (previewBtn) previewBtn.onclick = () => {
+        const a = Number(trimStart.value) || 0, b = Number(trimEnd.value) || dur;
+        try {
+          au.pause();
+          au.currentTime = a;
+          au.playbackRate = curRate;
+          p.trimPreviewStopAt = b;
+          au.play().catch(() => toast('试听失败，可直接点音频播放条'));
+        } catch (e) { toast('试听失败，可直接点音频播放条'); }
+      };
+      au.ontimeupdate = () => {
+        if (p.trimPreviewStopAt != null && au.currentTime >= p.trimPreviewStopAt) {
+          p.trimPreviewStopAt = null;
+          try { au.pause(); } catch (e) {}
+        }
+      };
+      const applyBtn = $('#trimApplyBtn');
+      if (applyBtn) applyBtn.onclick = async () => {
+        if (applyBtn.disabled) return;
+        const a = Number(trimStart.value) || 0;
+        const b = Number(trimEnd.value) || dur;
+        applyBtn.disabled = true;
+        applyBtn.textContent = '裁剪中…';
+        try {
+          const res = await trimAudioBlob(p.audioBlob, a, b);
+          if (practiceState !== p) return;
+          if (!res.changed) {
+            toast('没有选中可裁剪的片段，拖动开始 / 结束滑块再试');
+            applyBtn.disabled = false; applyBtn.textContent = '✂️ 应用裁剪';
+            return;
+          }
+          if (!p.trimSourceBlob) p.trimSourceBlob = p.audioBlob;
+          p.audioBlob = res.blob;
+          p.audioDuration = res.duration;
+          p.trimmed = true;
+          p.trimStart = 0; p.trimEnd = 0;
+          p.playRate = curRate;
+          p.uploaded = true;   // 阻止自动转写重复上传；新录音由 uploadTrimmedRecording 单独保存
+          p.uploadSeq = (p.uploadSeq || 0) + 1;   // 作废可能还在路上的转写结果
+          p.recordingId = null;
+          if (p.audioUrl) { try { URL.revokeObjectURL(p.audioUrl); } catch (e) {} }
+          p.audioUrl = '';
+          renderPracticeModal();
+          toast(`已裁剪为 ${res.duration.toFixed(1)} 秒 WAV，正在保存新录音…`);
+          uploadTrimmedRecording(p);
+        } catch (e) {
+          applyBtn.disabled = false; applyBtn.textContent = '✂️ 应用裁剪';
+          const msg = String((e && e.message) || '');
+          toast('裁剪失败：' + (/太短/.test(msg) ? msg : '这段录音部分浏览器解不开，可以直接重录，或换 Chrome / Edge 再试'));
+        }
+      };
+      const resetBtn = $('#trimResetBtn');
+      if (resetBtn) resetBtn.onclick = () => {
+        if (!p.trimSourceBlob) return;
+        p.uploadSeq = (p.uploadSeq || 0) + 1;
+        p.audioBlob = p.trimSourceBlob;
+        p.trimSourceBlob = null;
+        p.trimmed = false;
+        p.trimStart = 0; p.trimEnd = 0; p.audioDuration = 0; p.durProbing = false;
+        p.uploaded = true; p.recordingId = null;
+        if (p.audioUrl) { try { URL.revokeObjectURL(p.audioUrl); } catch (e) {} }
+        p.audioUrl = '';
+        renderPracticeModal();
+        toast('已还原原录音');
+        uploadTrimmedRecording(p);
+      };
+    }
     if (API.on && p.audioBlob && !p.uploaded && !p.asrBusy) {
       p.asrBusy = true;
       runAsr(p).finally(() => { p.asrBusy = false; });
@@ -3838,16 +3967,124 @@ function audioExt(blob) {
   return 'webm';
 }
 
+/* ---------------- 录音裁剪（v3.4）：AudioContext 解码 + 16-bit 单声道 WAV 重编码 ---------------- */
+function probeAudioDuration(blob) {
+  return new Promise(resolve => {
+    if (!blob || typeof Audio === 'undefined') { resolve(0); return; }
+    let url = '';
+    try { url = URL.createObjectURL(blob); } catch (e) { resolve(0); return; }
+    const a = new Audio();
+    let done = false;
+    const finish = d => {
+      if (done) return;
+      done = true;
+      try { URL.revokeObjectURL(url); } catch (e) {}
+      resolve(d);
+    };
+    a.preload = 'metadata';
+    a.onloadedmetadata = () => finish(isFinite(a.duration) && a.duration > 0 ? a.duration : 0);
+    a.onerror = () => finish(0);
+    setTimeout(() => finish(0), 4000);
+    a.src = url;
+  });
+}
+
+async function blobToAudioBuffer(blob) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) throw new Error('当前浏览器不支持音频裁剪');
+  const buf = await blob.arrayBuffer();
+  /* 尽量按 16 kHz 单声道解码：口语识别足够清楚，编辑后的 WAV 只有 ~32KB/秒，2 分钟录音约 3.8MB */
+  let ctx;
+  try { ctx = new AC({ sampleRate: 16000 }); } catch (e) { ctx = new AC(); }
+  try {
+    return await new Promise((res, rej) => {
+      let p;
+      try { p = ctx.decodeAudioData(buf.slice(0), res, rej); } catch (e) { rej(e); return; }
+      if (p && typeof p.catch === 'function') p.catch(rej);
+    });
+  } finally {
+    try { ctx.close(); } catch (e) {}
+  }
+}
+
+function writeAscii(dv, off, s) { for (let i = 0; i < s.length; i++) dv.setUint8(off + i, s.charCodeAt(i)); }
+
+/* 把 AudioBuffer 的 [startSec, endSec) 区间编码成 16-bit 单声道 WAV（体积小、各浏览器都能播） */
+function audioBufferToWav(buffer, startSec, endSec) {
+  const sr = buffer.sampleRate;
+  const s0 = Math.max(0, Math.floor(Math.max(0, startSec) * sr));
+  const s1 = Math.min(buffer.length, Math.floor(Math.min(buffer.duration, endSec) * sr));
+  const len = Math.max(1, s1 - s0);
+  const chs = Math.min(2, buffer.numberOfChannels || 1);
+  const out = new ArrayBuffer(44 + len * 2);
+  const dv = new DataView(out);
+  writeAscii(dv, 0, 'RIFF'); dv.setUint32(4, 36 + len * 2, true); writeAscii(dv, 8, 'WAVE');
+  writeAscii(dv, 12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  writeAscii(dv, 36, 'data'); dv.setUint32(40, len * 2, true);
+  const chans = [];
+  for (let c = 0; c < chs; c++) {
+    const n = buffer.numberOfChannels || 1;
+    chans.push(buffer.getChannelData(Math.min(c, n - 1)));
+  }
+  let off = 44;
+  for (let i = s0; i < s1; i++) {
+    let v = 0;
+    for (let c = 0; c < chans.length; c++) v += chans[c][i] || 0;
+    v /= chans.length;
+    v = Math.max(-1, Math.min(1, v));
+    dv.setInt16(off, v < 0 ? v * 0x8000 : v * 0x7FFF, true);
+    off += 2;
+  }
+  return new Blob([out], { type: 'audio/wav' });
+}
+
+async function trimAudioBlob(blob, startSec, endSec) {
+  const buf = await blobToAudioBuffer(blob);
+  const dur = buf.duration;
+  const a = Math.max(0, Math.min(Number(startSec) || 0, dur));
+  const b = Math.max(0, Math.min(Number(endSec) || dur, dur));
+  const st = Math.min(a, b);
+  const en = Math.max(a, b);
+  if (en - st < 0.2) throw new Error('裁剪后的片段太短（至少保留 0.2 秒）');
+  if (en - st > dur - 0.05) {
+    /* 几乎没裁：仍重新编码成 wav 没必要，直接返回原录音 */
+    if (st <= 0.02 && en >= dur - 0.02) return { blob, duration: dur, changed: false };
+  }
+  const outBlob = audioBufferToWav(buf, st, en);
+  return { blob: outBlob, duration: en - st, changed: true };
+}
+
+/* 裁剪后把新录音重新挂到本次练习（不走自动转写，不覆盖用户已经改过的文字） */
+async function uploadTrimmedRecording(p) {
+  if (!API.on || !p || !p.audioBlob || !p.topic) return;
+  p.uploadSeq = (p.uploadSeq || 0) + 1;
+  const seq = p.uploadSeq;
+  try {
+    const fd = new FormData();
+    fd.append('question_id', answerKey(p.topic.id, p.qi));
+    fd.append('audio', p.audioBlob, 'take.' + audioExt(p.audioBlob));
+    const r = await apiSend('POST', '/api/practice', fd, true);
+    if (practiceState !== p || (p.uploadSeq || 0) !== seq) return;
+    p.recordingId = r.recording_id || p.recordingId || null;
+    if (r.speech) p.speech = r.speech;
+    p.uploaded = true;
+  } catch (e) { /* 上传失败也不影响本地裁剪后的复盘 */ }
+}
+
 /* 上传录音 → 服务端转写 */
 async function runAsr(p) {
   const hint = document.getElementById('asrHint');
   if (hint) hint.textContent = '正在上传录音并识别…';
   const taBefore = document.getElementById('saidText') ? document.getElementById('saidText').value.trim() : '';
+  const seq = p.uploadSeq || 0;
   const fd = new FormData();
   fd.append('question_id', answerKey(p.topic.id, p.qi));
   fd.append('audio', p.audioBlob, 'take.' + audioExt(p.audioBlob));
   try {
     const r = await apiSend('POST', '/api/practice', fd, true);
+    /* 上传期间用户裁剪 / 重录了：这次识别结果作废，避免串到新录音上 */
+    if ((p.uploadSeq || 0) !== seq) return;
     p.uploaded = true;
     if (practiceState !== p) return;
     p.recordingId = r.recording_id || null;
@@ -3864,6 +4101,7 @@ async function runAsr(p) {
         : (r.asr && r.asr.enabled ? '转写失败，请手动补充：' + ((r.asr && r.asr.error) || '') : '录音已存档；未开启语音转写，请手动输入');
     }
   } catch (e) {
+    if ((p.uploadSeq || 0) !== seq) return;
     p.uploaded = true;
     if (practiceState === p && hint) hint.textContent = '录音上传失败，请手动输入';
   }
