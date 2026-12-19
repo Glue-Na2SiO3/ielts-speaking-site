@@ -792,3 +792,51 @@ body{
 @media (prefers-reduced-motion:reduce){
   .onboard-spot,.onboard-card,.onboard-dots i,.onboard-mask{transition:none !important;}
 }
+
+/* ---------- v1.7 口语练习三大分类（热身快问 / 话题卡独白 / 深度讨论） ---------- */
+.stat-btn{display:block;width:100%;text-align:left;font-family:inherit;color:inherit;cursor:pointer;}
+.stat-btn.current{border-color:#CDD6BC;background:linear-gradient(180deg,#FFFFFF,#F7F8EF);box-shadow:0 10px 26px -22px rgba(63,82,55,.65),inset 0 0 0 1px rgba(124,138,102,.18);}
+.stat-btn.current::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,#8EA27A,#B4795C);}
+.stat-ic{font-style:normal;margin-right:5px;font-size:13px;}
+.stat-exam{font-style:normal;font-family:var(--sans);font-size:9.5px;font-weight:normal;letter-spacing:.02em;color:#5E6C4E;background:#EDF0E2;border:1px solid #DDE4CF;border-radius:999px;padding:1px 6px;margin-left:6px;white-space:nowrap;}
+.stat-tag{font-size:10px;color:var(--ink-3);margin-top:5px;line-height:1.5;letter-spacing:.02em;}
+.stat-btn:hover .stat-tag{color:var(--ink-2);}
+.stat-row{flex-wrap:wrap;row-gap:4px;}
+.stat-name{display:flex;align-items:center;flex-wrap:wrap;row-gap:3px;min-width:0;}
+
+.panel-head{flex-wrap:wrap;row-gap:4px;}
+.panel-head .panel-title{flex:0 0 auto;}
+.panel-head .rand-btn{order:2;}
+.panel-head .panel-hint{order:3;flex:1 0 100%;}
+.selects{display:grid;grid-template-columns:1.15fr 1fr;gap:8px;}
+.selects select{width:100%;min-width:0;}
+.selects #catFilterSel{grid-column:1/-1;order:3;}
+
+.part-intro{margin:0 12px 8px;padding:10px 12px;border:1px solid #E6DFC9;border-radius:11px;background:linear-gradient(135deg,#FCF8EC,#F3F5EA);}
+.part-intro-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--ink-2);}
+.part-intro-head b{font-family:var(--serif);font-size:12.5px;font-weight:600;letter-spacing:.03em;color:var(--ink);}
+.part-intro-head span{font-size:10px;color:var(--ink-3);white-space:nowrap;}
+.part-intro p{margin:6px 0 7px;font-size:11px;line-height:1.7;color:var(--ink-2);}
+.part-intro-foot{display:flex;flex-wrap:wrap;gap:6px 10px;font-size:10px;color:#5E6C4E;}
+.part-intro-foot span{background:rgba(255,255,255,.7);border:1px solid #E3E6D5;border-radius:999px;padding:2px 8px;white-space:nowrap;}
+
+.topic-group{margin-bottom:4px;}
+.group-head{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 2px;padding:6px 9px;border:1px dashed #DDD5BE;border-radius:8px;background:rgba(250,247,238,.75);color:var(--ink-2);font-family:var(--sans);font-size:11px;cursor:pointer;text-align:left;}
+.group-head:hover{background:#fff;border-color:#CFC5A8;color:var(--ink);}
+.group-name{display:flex;align-items:center;gap:4px;font-weight:600;letter-spacing:.03em;min-width:0;}
+.group-caret{display:inline-block;font-size:9px;color:var(--ink-3);transition:transform .18s ease;transform-origin:50% 50%;}
+.topic-group.collapsed .group-caret{transform:rotate(-90deg);}
+.topic-group.collapsed .topic{display:none;}
+.group-count{font-size:9.5px;color:var(--ink-3);white-space:nowrap;font-weight:normal;}
+.topic-num{width:22px;flex:0 0 22px;}
+
+/* 窄屏：顶栏换行排布，日期不再被挤成竖排；主区左右留白收窄 */
+@media (max-width:760px){
+  .main{padding:20px 16px 28px;}
+  .topbar{flex-wrap:wrap;align-items:center;gap:8px;}
+  .date{flex:1 1 auto;min-width:0;white-space:nowrap;gap:7px;}
+  .date-main{font-size:16.5px;}
+  .topbar .badge{order:5;flex:1 0 100%;text-align:center;white-space:normal;line-height:1.6;}
+  .top-menu{margin-left:0;margin-right:0;white-space:nowrap;}
+  .top-user{margin-left:0;flex:none;white-space:nowrap;}
+}

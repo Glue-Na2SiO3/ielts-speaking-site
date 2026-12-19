@@ -482,12 +482,79 @@ function clearAnswer(key) {
 /* ---------------- 导航 ---------------- */
 const NAV = [
   { id: 'notes', num: '00', title: '口语要点', sub: '练习笔记 · Speaking notes' },
-  { id: 'part1', num: '01', title: 'Part 1', sub: '日常话题 · Short answers' },
-  { id: 'part2', num: '02', title: 'Part 2', sub: '话题陈述 · Your story' },
-  { id: 'part3', num: '03', title: 'Part 3', sub: '深入讨论 · Go deeper' },
+  { id: 'part1', num: '01', title: '热身快问', sub: 'Part 1 · 日常快问快答' },
+  { id: 'part2', num: '02', title: '话题卡独白', sub: 'Part 2 · 抽卡独白 2 分钟' },
+  { id: 'part3', num: '03', title: '深度讨论', sub: 'Part 3 · 顺着话题谈观点' },
   { id: 'exp',   num: '04', title: '高分表达', sub: '句型收藏 · My expressions' }
 ];
 
+/* 三个练习分类：鲜明的中文名 + 对应雅思口语考试的第几关 / 形式 / 时间 */
+const PART_META = {
+  part1: {
+    name: '热身快问', exam: 'Part 1', stage: '第 1 关', icon: '☕', time: '4–5 分钟',
+    tagline: '快问快答 · 日常话题 · 每题 15–25 秒',
+    intro: '考官围绕熟悉的话题快问快答 4–5 分钟，每题答 2–3 句：先给答案，再补一句原因或细节。',
+    rule: '准备 15 秒 · 作答 45 秒'
+  },
+  part2: {
+    name: '话题卡独白', exam: 'Part 2', stage: '第 2 关', icon: '🎴', time: '3–4 分钟',
+    tagline: '抽卡准备 1 分钟 · 独自陈述 1–2 分钟',
+    intro: '考官给你一张话题卡（含 4 个提示点），准备 1 分钟后独自陈述 1–2 分钟，讲成一个有细节的小故事。',
+    rule: '准备 60 秒 · 作答 120 秒'
+  },
+  part3: {
+    name: '深度讨论', exam: 'Part 3', stage: '第 3 关', icon: '💬', time: '4–5 分钟',
+    tagline: '顺着 Part 2 话题追问 · 观点与原因',
+    intro: '考官顺着话题卡的主题继续追问 4–5 分钟，聊原因、对比和看法：一个观点讲透，胜过三个观点罗列。',
+    rule: '准备 15 秒 · 作答 45 秒'
+  }
+};
+
+/* 每个练习分类下再把小类归纳成「大类」，方便按主题族找题 */
+const PART_GROUPS = {
+  part1: [
+    { name: '必背经典', icon: '⭐', cats: ['经典高频'] },
+    { name: '生活日常', icon: '🏠', cats: ['日常生活', '饮食与餐饮', '健康与运动', '习惯与时间', '购物与时尚', '城市与环境'] },
+    { name: '学习与工作', icon: '📚', cats: ['学习与工作', '科技与网络', '媒体与娱乐'] },
+    { name: '人与情感', icon: '🤝', cats: ['家庭与人际', '情感与性格', '活动与体验'] },
+    { name: '兴趣与眼界', icon: '🌍', cats: ['旅行与假期', '自然与动物', '艺术与文化', '物品与收藏'] }
+  ],
+  part2: [
+    { name: '必背经典', icon: '⭐', cats: ['经典高频'] },
+    { name: '人物与故事', icon: '🧑', cats: ['人物', '经历', '活动', '事件'] },
+    { name: '地点与自然', icon: '🏞️', cats: ['地点', '自然', '旅行'] },
+    { name: '好物与美食', icon: '🍜', cats: ['物品', '食物'] },
+    { name: '学习与工作', icon: '💼', cats: ['学习', '工作'] },
+    { name: '影视与媒体', icon: '🎬', cats: ['影视与媒体'] }
+  ],
+  part3: [
+    { name: '必背经典', icon: '⭐', cats: ['经典高频'] },
+    { name: '教育与科技', icon: '🚀', cats: ['教育与学习', '工作与职业', '科技与未来'] },
+    { name: '社会与人际', icon: '🏙️', cats: ['家庭与社会', '人际与沟通', '青少年与成长'] },
+    { name: '城市与环境', icon: '🌱', cats: ['城市与交通', '环境与可持续发展', '法律与规则'] },
+    { name: '文化与媒体', icon: '🎭', cats: ['文化与全球化', '艺术与审美', '媒体与传播'] },
+    { name: '经济与生活', icon: '💡', cats: ['经济与消费', '健康与生活方式', '心理与幸福感', '旅行与休闲'] }
+  ]
+};
+
+/* 把当前题库里实际存在的「小类」按大类分组；用户自己导入的陌生类别自动归到「更多类别」 */
+function categoryGroups(kind, cats) {
+  const all = new Set(cats);
+  const groups = (PART_GROUPS[kind] || [])
+    .map(g => ({ ...g, cats: g.cats.filter(c => all.has(c)) }))
+    .filter(g => g.cats.length);
+  const known = new Set(groups.flatMap(g => g.cats));
+  const rest = cats.filter(c => !known.has(c));
+  if (rest.length) groups.push({ name: '更多类别', icon: '📦', cats: rest });
+  return groups;
+}
+const prettyExam = (s) => String(s)
+  .replace(/^Part 1/, '热身快问（Part 1）')
+  .replace(/^Part 2/, '话题卡独白（Part 2）')
+  .replace(/^Part 3/, '深度讨论（Part 3）');
+
+const collapsedGroups = new Set();
+const expandedGroups = new Set();
 const state = {
   view: 'part1',
   p1: { topic: 0, qi: 0 },
@@ -767,17 +834,22 @@ function renderStats() {
   const todayPct = ts.goal ? Math.min(100, Math.round(ts.practiced / ts.goal * 100)) : 0;
   const goalReached = ts.goal > 0 && ts.practiced >= ts.goal;
 
+  const statHead = (key, done, total, unit) => {
+    const m = PART_META[key];
+    return `<div class="stat-row">
+        <span class="stat-name"><i class="stat-ic">${m.icon}</i>${m.name}<em class="stat-exam">${m.exam} · ${m.stage}</em></span>
+        <span class="stat-meta">已练习 <em>${done}</em> / ${total} ${unit}</span>
+      </div>
+      <div class="stat-tag">${m.tagline} · 约 ${m.time}</div>`;
+  };
   const box = $('#stats');
   box.innerHTML = `
-    <div class="stat">
-      <div class="stat-row">
-        <span class="stat-name">Part 1</span>
-        <span class="stat-meta">已练习 <em>${s1.done}</em> / ${s1.total} 组</span>
-      </div>
+    <button class="stat stat-btn${state.view === 'part1' ? ' current' : ''}" type="button" data-view="part1" title="切换到「热身快问」">
+      ${statHead('part1', s1.done, s1.total, '组')}
       <div class="bar"><i style="width:${pct(s1.done, s1.total)}%"></i></div>
       <div class="stat-sub">
         <div class="cell">
-          <div class="k">日常话题</div>
+          <div class="k">快问题目</div>
           <div class="v">${s1.qDone} / ${s1.qTotal} 题</div>
         </div>
         <div class="cell">
@@ -785,13 +857,10 @@ function renderStats() {
           <div class="v">${s1.done} / ${s1.total} 组</div>
         </div>
       </div>
-    </div>
+    </button>
 
-    <div class="stat">
-      <div class="stat-row">
-        <span class="stat-name">Part 2</span>
-        <span class="stat-meta">已练习 <em>${s2.done}</em> / ${s2.total} 组</span>
-      </div>
+    <button class="stat stat-btn${state.view === 'part2' ? ' current' : ''}" type="button" data-view="part2" title="切换到「话题卡独白」">
+      ${statHead('part2', s2.done, s2.total, '张')}
       <div class="bar"><i style="width:${pct(s2.done, s2.total)}%"></i></div>
       <div class="stat-sub">
         <div class="cell">
@@ -805,17 +874,14 @@ function renderStats() {
           <div class="bar"><i style="width:${s2.done ? Math.min(100, Math.round(s2.avgWords / 150 * 100)) : 0}%"></i></div>
         </div>
       </div>
-    </div>
+    </button>
 
-    <div class="stat">
-      <div class="stat-row">
-        <span class="stat-name">Part 3</span>
-        <span class="stat-meta">已练习 <em>${s3.done}</em> / ${s3.total} 主题</span>
-      </div>
+    <button class="stat stat-btn${state.view === 'part3' ? ' current' : ''}" type="button" data-view="part3" title="切换到「深度讨论」">
+      ${statHead('part3', s3.done, s3.total, '主题')}
       <div class="bar"><i style="width:${pct(s3.done, s3.total)}%"></i></div>
       <div class="stat-sub">
         <div class="cell">
-          <div class="k">深入讨论</div>
+          <div class="k">讨论题目</div>
           <div class="v">${s3.qDone} / ${s3.qTotal} 题</div>
         </div>
         <div class="cell">
@@ -823,7 +889,7 @@ function renderStats() {
           <div class="v">${s3.done} / ${s3.total} 主题</div>
         </div>
       </div>
-    </div>
+    </button>
 
     <div class="today-strip">
       <div class="today-main">
@@ -854,6 +920,16 @@ function renderStats() {
       </div>` : ''}
     </div>
   `;
+  /* 顶部三张分类卡可以直接切换练习分类 */
+  box.querySelectorAll('.stat-btn').forEach(btn => {
+    btn.onclick = () => {
+      if (state.view === btn.dataset.view) return;
+      state.view = btn.dataset.view;
+      state.editing = false;
+      render();
+      savePos();
+    };
+  });
 }
 
 async function refreshStats() {
@@ -886,7 +962,7 @@ function renderNotes() {
 
   const tabs = el('div', 'notes-tabs');
   keys.forEach(k => {
-    const t = el('div', 'tab' + (state.notesTab === k ? ' active' : ''), NOTES[k].label);
+    const t = el('div', 'tab' + (state.notesTab === k ? ' active' : ''), `${PART_META[k].name} · 答题法则`);
     t.onclick = () => { state.notesTab = k; render(); savePos(); };
     tabs.appendChild(t);
   });
@@ -894,7 +970,7 @@ function renderNotes() {
 
   const body = el('div', 'notes-body');
   body.innerHTML = `
-    <h2 class="notes-title">${esc(data.title)}</h2>
+    <h2 class="notes-title">${esc(prettyExam(data.title))}</h2>
     <p class="notes-lead">${esc(data.lead)}</p>
     <div class="chips">${data.chips.map((c, i) => `<span class="chip${i === 0 ? ' on' : ''}">${esc(c)}</span>`).join('')}</div>
   `;
@@ -995,6 +1071,9 @@ function renderPracticeView() {
   const cats = Array.from(new Set(list.map(t => t.cat || '我的题库')));
   if (state.catFilter !== 'all' && !cats.includes(state.catFilter)) state.catFilter = 'all';
   const shown = filteredList(list);
+  const metaKey = 'part' + String(kind).replace(/^p/, '');
+  const meta = PART_META[metaKey];
+  const groups = categoryGroups(metaKey, cats);
 
   /* 删掉自建主题等情况下索引可能越界，先夹回合法范围 */
   if (st.topic < 0 || st.topic >= list.length) {
@@ -1014,9 +1093,14 @@ function renderPracticeView() {
   left.id = 'topicPanel';
   const qTotal = isP2 ? list.length : list.reduce((n, t) => n + t.qs.length, 0);
   left.appendChild(el('div', 'panel-head',
-    `<span class="panel-title">${isP2 ? '话题卡片' : '主题目录'}</span>
-     <span class="panel-hint">${list.length} 主题 · ${cats.length} 类型 · ${qTotal} 题</span>
+    `<span class="panel-title">${meta.icon} ${meta.name} · 目录</span>
+     <span class="panel-hint">${list.length} ${isP2 ? '张卡片' : '主题'} · ${cats.length} 小类 · ${qTotal} 题</span>
      <button class="rand-btn" id="randBtn" type="button" title="按当前筛选随机抽一题">随机一题</button>`));
+  /* 这个分类是什么、和考试什么关系、怎么计时，一眼看明白 */
+  left.appendChild(el('div', 'part-intro',
+    `<div class="part-intro-head"><b>${esc(meta.exam)} · ${esc(meta.stage)}</b><span>约 ${esc(meta.time)}</span></div>
+     <p>${esc(meta.tagline)}。${esc(meta.intro)}</p>
+     <div class="part-intro-foot"><span>⏱ ${esc(meta.rule)}</span><span>${groups.length} 个大类 · ${cats.length} 个小类</span></div>`));
   const rb = left.querySelector('#randBtn');
   if (rb) rb.onclick = () => {
     /* 从当前搜索结果/状态筛选后的列表里抽，而不是无视筛选在全库里抽 */
@@ -1047,14 +1131,14 @@ function renderPracticeView() {
       ${state.search ? '<button class="search-clear" id="searchClear" type="button" title="清空搜索">×</button>' : ''}
     </label>
     <div class="selects">
-      <select id="catSel" title="切换 Part" aria-label="切换 Part">
-        <option value="part1" ${state.view === 'part1' ? 'selected' : ''}>Part 1</option>
-        <option value="part2" ${state.view === 'part2' ? 'selected' : ''}>Part 2</option>
-        <option value="part3" ${state.view === 'part3' ? 'selected' : ''}>Part 3</option>
+      <select id="catSel" title="切换练习分类（对应雅思口语三关）" aria-label="切换练习分类">
+        <option value="part1" ${state.view === 'part1' ? 'selected' : ''}>热身快问 · 第 1 关</option>
+        <option value="part2" ${state.view === 'part2' ? 'selected' : ''}>话题卡独白 · 第 2 关</option>
+        <option value="part3" ${state.view === 'part3' ? 'selected' : ''}>深度讨论 · 第 3 关</option>
       </select>
-      <select id="catFilterSel" title="按类型筛选" aria-label="按类型筛选">
-        <option value="all" ${state.catFilter === 'all' ? 'selected' : ''}>全部类型（${cats.length}）</option>
-        ${cats.map(c => `<option value="${esc(c)}" ${state.catFilter === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+      <select id="catFilterSel" title="按类别筛选（已按大类分组）" aria-label="按类别筛选">
+        <option value="all" ${state.catFilter === 'all' ? 'selected' : ''}>全部类别（${cats.length} 小类 · ${groups.length} 组）</option>
+        ${groups.map(g => `<optgroup label="${esc(g.icon + ' ' + g.name)}">${g.cats.map(c => `<option value="${esc(c)}" ${state.catFilter === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>`).join('')}
       </select>
       <select id="statusSel" title="按练习状态筛选" aria-label="按练习状态筛选">
         <option value="all" ${state.status === 'all' ? 'selected' : ''}>全部状态</option>
@@ -1069,7 +1153,7 @@ function renderPracticeView() {
   if (!shown.length) {
     listBox.appendChild(el('div', 'topic', `<span class="topic-sub" style="padding:8px">没有匹配的话题</span>`));
   }
-  shown.forEach(t => {
+  const topicRow = (t) => {
     const idx = list.indexOf(t);
     const saved = isP2 ? (hasAnswer(t.id, 0) ? 1 : 0) : t.qs.filter((_, i) => hasAnswer(t.id, i)).length;
     const all = isP2 ? 1 : t.qs.length;
@@ -1091,8 +1175,47 @@ function renderPracticeView() {
       render();
       savePos();
     };
-    listBox.appendChild(row);
+    return row;
+  };
+  /* 按「大类 → 小类」分组显示，点组标题可以收起 / 展开。
+     默认只展开「当前题目所在的大类」，其余先收起成一行标题；一旦有搜索/筛选就全部展开。 */
+  const hasFilter = state.catFilter !== 'all' || !!state.search.trim() || state.status !== 'all';
+  const curTopic = list[st.topic];
+  let groupShown = 0;
+  groups.forEach(g => {
+    const catOrder = new Map(g.cats.map((c, i) => [c, i]));
+    const items = shown
+      .filter(t => g.cats.includes(t.cat || '我的题库'))
+      .slice()
+      .sort((a, b) => (catOrder.get(a.cat || '我的题库') ?? 99) - (catOrder.get(b.cat || '我的题库') ?? 99));
+    if (!items.length) return;
+    groupShown += items.length;
+    const qCnt = isP2 ? items.length : items.reduce((n, t) => n + t.qs.length, 0);
+    const gKey = `${kind}:${g.name}`;
+    const hasActive = !!curTopic && g.cats.includes(curTopic.cat || '我的题库');
+    const isCollapsed = !hasFilter && (collapsedGroups.has(gKey) || (!hasActive && !expandedGroups.has(gKey)));
+    const groupEl = el('div', 'topic-group' + (isCollapsed ? ' collapsed' : ''));
+    const head = el('button', 'group-head', '');
+    head.type = 'button';
+    head.title = `展开 / 收起「${g.name}」`;
+    head.innerHTML = `<span class="group-name"><span class="group-caret">▾</span>${g.icon} ${esc(g.name)}</span>
+      <span class="group-count">${items.length} ${isP2 ? '张' : '主题'} · ${qCnt} ${isP2 ? '卡' : '题'}</span>`;
+    head.onclick = () => {
+      const nowCollapsed = !groupEl.classList.contains('collapsed');
+      groupEl.classList.toggle('collapsed', nowCollapsed);
+      if (nowCollapsed) { collapsedGroups.add(gKey); expandedGroups.delete(gKey); }
+      else { collapsedGroups.delete(gKey); expandedGroups.add(gKey); }
+    };
+    groupEl.appendChild(head);
+    items.forEach(t => groupEl.appendChild(topicRow(t)));
+    listBox.appendChild(groupEl);
   });
+  /* 兜底：万一有主题没被任何分组接住，也要显示出来 */
+  if (shown.length > groupShown) {
+    shown.filter(t => !groups.some(g => g.cats.includes(t.cat || '我的题库'))).forEach(t => listBox.appendChild(topicRow(t)));
+  }
+  /* 目录序号按「当前筛选结果」从一开始连续编号，分组/搜索后不会跳号 */
+  [...listBox.querySelectorAll('.topic-num')].forEach((n, i) => { n.textContent = String(i + 1).padStart(2, '0'); });
   left.appendChild(listBox);
 
   /* --- 右：答题面板 --- */
@@ -1451,7 +1574,7 @@ function openPractice(ctx) {
 function buildReportText(p) {
   const r = p.report || {};
   const lines = [
-    `【慢慢说 · 学习复盘】${p.p2 ? 'Part 2' : 'Part 1 / 3'}`,
+    `【慢慢说 · 学习复盘】${p.p2 ? '话题卡独白（Part 2）' : '热身快问 / 深度讨论（Part 1 / 3）'}`,
     `话题：${(p.topic && p.topic.name) || ''}`,
     `题目：${(p.q && p.q.zh) || ''}`,
     `时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`,
@@ -1517,7 +1640,7 @@ function renderPracticeModal() {
   if (p.stage === 'ready') {
     m.innerHTML = `
       <div class="modal-head">
-        <span class="modal-title">练习 · ${p.p2 ? 'Part 2 话题陈述' : 'Part 1 / 3 问答'}</span>
+        <span class="modal-title">练习 · ${p.p2 ? '话题卡独白（Part 2）' : (state.view === 'part3' ? '深度讨论' : state.view === 'part1' ? '热身快问' : '热身快问 / 深度讨论')}</span>
         <button class="modal-close" id="mClose">×</button>
       </div>
       <div class="modal-body">
@@ -1652,7 +1775,7 @@ function renderPracticeModal() {
     const hist = HIST[histKey] || [];
     m.innerHTML = `
       <div class="modal-head">
-        <span class="modal-title">AI 复盘 · ${p.p2 ? 'Part 2' : 'Part 1 / 3'}
+        <span class="modal-title">AI 复盘 · ${p.p2 ? '话题卡独白（Part 2）' : (state.view === 'part3' ? '深度讨论' : state.view === 'part1' ? '热身快问' : '热身快问 / 深度讨论')}
           <span style="font-size:10px;color:var(--ink-3);letter-spacing:.04em;margin-left:8px">
             ${r.engine === 'llm' ? '大模型评分' : '本地规则评分'}
           </span>
@@ -1751,7 +1874,7 @@ function renderPracticeModal() {
     const when = d.created_at ? new Date(d.created_at).toLocaleString('zh-CN', { hour12: false }) : '';
     m.innerHTML = `
       <div class="modal-head">
-        <span class="modal-title">历史复盘 · ${p.p2 ? 'Part 2' : 'Part 1 / 3'}
+        <span class="modal-title">历史复盘 · ${p.p2 ? '话题卡独白（Part 2）' : (state.view === 'part3' ? '深度讨论' : state.view === 'part1' ? '热身快问' : '热身快问 / 深度讨论')}
           <span style="font-size:10px;color:var(--ink-3);letter-spacing:.04em;margin-left:8px">${esc(when)}</span>
         </span>
         <button class="modal-close" id="mClose">×</button>
@@ -2723,7 +2846,7 @@ function renderBank() {
       <button class="modal-close" id="bkClose">×</button>
     </div>
     <div class="ai-body">
-      <p class="ai-lead">把你自己整理的题放进来，就会出现在左边对应 Part 的话题列表里，和内置题一样能练、能复盘、能导出。</p>
+      <p class="ai-lead">把你自己整理的题放进来，导入后会自动跳到对应练习分类并选中新题，和内置题一样能练、能复盘、能导出。</p>
 
       <div class="ai-foot" style="margin-top:0">
         <button class="ai-btn" id="bkTpl" type="button">下载模板</button>
@@ -2816,8 +2939,26 @@ function renderBank() {
       })));
       paintBankDot();
       if (r.stats) SERVER_STATS = r.stats;
+      /* 导入后直接跳到第一个新主题，所在的「更多类别」分组会自动展开，不会让用户找不到 */
+      const firstImp = r.imported && r.imported[0];
+      if (firstImp && firstImp.id) {
+        const part = Number(topics[0].part) || 1;
+        state.view = part === 2 ? 'part2' : part === 3 ? 'part3' : 'part1';
+        const arr = part === 2 ? PART2 : part === 3 ? PART3 : PART1;
+        const idx = arr.findIndex(x => x.id === firstImp.id);
+        if (idx >= 0) {
+          const st = part === 2 ? state.p2 : part === 3 ? state.p3 : state.p1;
+          st.topic = idx;
+          if (part !== 2) st.qi = 0;
+        }
+        state.catFilter = 'all';
+        state.search = '';
+        state.status = 'all';
+        state.editing = false;
+      }
       renderBank();
       render();
+      savePos();
       status(`导入成功：${r.count} 个主题`, 'ok');
     } catch (e) {
       status('导入失败：' + e.message, 'err');
@@ -2954,11 +3095,11 @@ const ONBOARD_STEPS = [
     target: '.brand', place: 'right', pad: 12,
   },
   {
-    icon: '📚', title: '左边：选 Part 和话题',
-    desc: '这里切换 Part 1 / 2 / 3、按类型筛选题库，再点一个话题开始练。',
+    icon: '📚', title: '左边：选练习分类和话题',
+    desc: '左边按「三大分类 → 大类 → 小类」找题：热身快问 / 话题卡独白 / 深度讨论，对应考试第 1 / 2 / 3 关。',
     tips: [
-      '<b>类型下拉框</b>：饮食、旅行、科技、教育… 还能只看「未练习 / 已收藏」',
-      '搜索框可以搜话题、题目，甚至搜你写过的答案',
+      '<b>三大分类</b>：热身快问（Part 1）→ 话题卡独白（Part 2）→ 深度讨论（Part 3）',
+      '左侧列表按 <b>大类</b> 分组（如生活日常、人与情感），点组标题可收起；下拉框可按小类筛选',
       '不知道练什么，点右上角 <b>随机一题</b>',
     ],
     target: '#topicPanel', place: 'right', pad: 8,
@@ -2977,18 +3118,18 @@ const ONBOARD_STEPS = [
     icon: '🎤', title: '点「开始练习」，像考试一样开口说',
     desc: '点这里进入计时：先准备，再开口说，时间到自动结束；不想录音也能直接复盘。',
     tips: [
-      'Part 1/3：准备 15 秒 · 作答 45 秒；Part 2：准备 60 秒 · 作答 120 秒',
+      '热身快问 / 深度讨论：准备 15 秒 · 作答 45 秒；话题卡独白：准备 60 秒 · 作答 120 秒',
       '练习窗口里按 <b>空格 / 回车</b> 快捷开始或结束',
       '练完点 <b>生成复盘</b>，看 9 分制总分、四项分数和改进建议',
     ],
     target: '#practiceBtn', place: 'bottom', pad: 12,
   },
   {
-    icon: '📈', title: '顶部：今日目标、打卡和 7 天趋势',
-    desc: '每天练了几题、连续打卡几天、平均多少分，这里都会自动统计。',
+    icon: '📈', title: '顶部：三大分类、今日目标和 7 天趋势',
+    desc: '上面三张卡片就是你的三个口语练习分类，点一下直接切过去；今日目标和打卡统计也在这块。',
     tips: [
-      '在「我的设置」里填考试日期、目标分和每日目标',
-      '最近 7 天的练习量会画成柱状图，进步看得见',
+      '点顶部卡片切换 <b>热身快问 / 话题卡独白 / 深度讨论</b>',
+      '在「我的设置」里填考试日期、目标分和每日目标；最近 7 天练习量会画成柱状图',
     ],
     target: '#stats', place: 'bottom', pad: 8,
   },
