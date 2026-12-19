@@ -1166,6 +1166,8 @@ function closeReportSheet() {
   const ov = document.getElementById('sheetOverlay');
   if (ov) ov.classList.remove('show');
   stopSpeak(true);
+  stopSpeedTimer();
+  speedGame = null;
 }
 
 function sheetShell(title, badge, inner) {
@@ -1248,6 +1250,60 @@ function dimInfo(name) {
 }
 
 /* 离线模式下的简化版学习报告（只有本机缓存的历史总分） */
+/* 离线模式：本地版热力图与成就徽章（在线时用后端 /api/progress 的 heatmap / achievements） */
+function localHeatAndAch(rows, graded, byPart, totals, cutoff) {
+  const dayCount = (d) => localDateKey(d);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (((today.getDay() + 6) % 7) + 77));
+  const map = {};
+  rows.forEach(r => {
+    if (!r.created_at) return;
+    const d = new Date(r.created_at);
+    if (isNaN(d)) return;
+    const key = localDateKey(d);
+    const info = map[key] || (map[key] = { qids: new Set(), reviews: 0 });
+    info.qids.add(r.qid);
+    info.reviews++;
+  });
+  const days = [];
+  for (let d = new Date(start); d <= today; d.setDate(d.getDate() + 1)) {
+    const key = dayCount(d);
+    const info = map[key] || { qids: new Set(), reviews: 0 };
+    const cnt = info.qids.size;
+    days.push({ date: key, count: cnt, reviews: info.reviews, level: cnt <= 0 ? 0 : (cnt === 1 ? 1 : (cnt === 2 ? 2 : (cnt <= 4 ? 3 : 4))) });
+  }
+  const dates = Object.keys(map).sort();
+  let maxStreak = 0, run = 0, prev = null;
+  dates.forEach(key => {
+    const d = new Date(key + 'T00:00:00');
+    if (isNaN(d)) return;
+    run = (prev && Math.round((d - prev) / 86400000) === 1) ? run + 1 : 1;
+    maxStreak = Math.max(maxStreak, run);
+    prev = d;
+  });
+  const maxTotal = totals.length ? Math.max(...totals) : 0;
+  const partsDone = [1, 2, 3].filter(p => byPart[p].length).length;
+  const specs = [
+    ['first_review', '初次开口', '完成第 1 次口语复盘', '🎤', graded.length, 1, '次复盘'],
+    ['reviews10', '小试牛刀', '累计完成 10 次复盘', '📝', graded.length, 10, '次复盘'],
+    ['reviews50', '口语达人', '累计完成 50 次复盘', '🏅', graded.length, 50, '次复盘'],
+    ['streak3', '三日不辍', '最长连续打卡 3 天', '🔥', maxStreak, 3, '天'],
+    ['streak7', '一周坚持', '最长连续打卡 7 天', '🌟', maxStreak, 7, '天'],
+    ['high7', '七分时刻', '单次复盘拿到 7.0 分', '🎯', Math.round(maxTotal * 10) / 10, 7.0, '分'],
+    ['target_hit', '达成目标', '单次复盘达到目标分 ' + Number(cutoff).toFixed(1), '🏆', Math.round(maxTotal * 10) / 10, cutoff, '分'],
+    ['all_parts', '三关全能', 'Part 1 / 2 / 3 都有复盘记录', '🧭', partsDone, 3, '个部分'],
+    ['answers10', '写下十题', '写下 10 道题的答案', '✍️', Object.keys(store.answers || {}).length, 10, '题'],
+    ['phrases10', '句子收藏家', '我的表达本收藏 10 句好句', '📒', PHRASE_BOOK.length, 10, '句'],
+  ];
+  const achievements = specs.map(([id, name, desc, icon, pr, tg, unit]) => {
+    const unlocked = Number(pr) >= Number(tg) - 1e-9;
+    const text = unit === '分' ? `${Number(pr).toFixed(1)} / ${Number(tg).toFixed(1)} 分` : `${Math.min(Number(pr), Number(tg))} / ${Number(tg)} ${unit}`;
+    return { id, name, desc, icon, progress: pr, target: tg, unlocked, progress_text: text };
+  });
+  return { max_streak: maxStreak, heatmap: { start: localDateKey(start), today: localDateKey(today), weeks: 12, days }, achievements };
+}
+
 function buildLocalProgress() {
   const rows = [];
   Object.keys(HIST).forEach(qid => (HIST[qid] || []).forEach(r => rows.push({ qid, total: r.total, created_at: r.created_at })));
@@ -1273,6 +1329,7 @@ function buildLocalProgress() {
     weakAll.forEach(w => { if (weak.length < 5 && !seen.has(w.question_id)) { weak.push(w); seen.add(w.question_id); } });
   }
   const avg = (arr) => (arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length * 10) / 10 : null);
+  const extra = localHeatAndAch(rows, graded, byPart, totals, cutoff);
   return {
     reviews: rows.length, graded: graded.length,
     avg_total: avg(totals), best_total: totals.length ? Math.max(...totals) : null,
@@ -1280,6 +1337,7 @@ function buildLocalProgress() {
     trend: graded.slice(-12).map(r => ({ total: Number(r.total), created_at: r.created_at, question_id: r.qid })),
     by_part: [1, 2, 3].map(p => ({ part: p, reviews: byPart[p].length, avg: avg(byPart[p]) })),
     weak: weak.slice(0, 10), weak_cutoff: cutoff, practiced: Object.keys(latest).length,
+    max_streak: extra.max_streak, heatmap: extra.heatmap, achievements: extra.achievements,
   };
 }
 
@@ -1307,6 +1365,8 @@ function renderProgressSheet(data, offline) {
   const trendBase = Math.max(0, Math.min(5.5, trendMin - 1));
   const parts = Array.isArray(data.by_part) ? data.by_part : [];
   const weak = Array.isArray(data.weak) ? data.weak : [];
+  const heat = data.heatmap && Array.isArray(data.heatmap.days) ? data.heatmap : null;
+  const achs = Array.isArray(data.achievements) ? data.achievements : [];
   const doneToday = ts.goal > 0 && ts.practiced >= ts.goal;
 
   let html = `
@@ -1322,7 +1382,7 @@ function renderProgressSheet(data, offline) {
     html += `<div class="sheet-empty">
       <div class="sheet-empty-ic">📝</div>
       <b>还没有复盘记录</b>
-      <p>练完一题并点「生成复盘」后，这里会出现四维能力、成绩走势和最该重练的题。</p>
+      <p>练完一题并点「生成复盘」后，这里会出现四维能力、成绩走势、练习热力图、成就徽章和最该重练的题。</p>
     </div>`;
   } else {
     if (dims.length) {
@@ -1352,6 +1412,36 @@ function renderProgressSheet(data, offline) {
             const d = t.created_at ? new Date(t.created_at) : null;
             const lbl = d && !isNaN(d) ? `${d.getMonth() + 1}/${d.getDate()}` : '';
             return `<div class="rp-bar${hit ? ' hit' : ''}" title="${esc(lbl)} · ${v.toFixed(1)} 分${hit ? ' · 已达目标' : ''}"><em>${v.toFixed(1)}</em><div class="rp-bar-col"><i style="height:${h}%"></i></div><span>${esc(lbl)}</span></div>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }
+    if (heat && heat.days.length) {
+      html += `<div class="rp-sec">
+        <div class="rp-sec-head"><h5>最近 12 周练习热力图</h5><span>${heat.days.length} 天 · 格子越深当天练得越多</span></div>
+        <div class="hm-wrap">
+          <div class="hm-grid">
+            ${heat.days.map(d => `<span class="hm-cell lv${Number(d.level) || 0}" title="${esc(d.date)} · 已练 ${Number(d.count) || 0} 题 · 复盘 ${Number(d.reviews) || 0} 次"></span>`).join('')}
+          </div>
+          <div class="hm-legend"><span>少</span><i class="hm-cell lv0"></i><i class="hm-cell lv1"></i><i class="hm-cell lv2"></i><i class="hm-cell lv3"></i><i class="hm-cell lv4"></i><span>多</span></div>
+        </div>
+      </div>`;
+    }
+    if (achs.length) {
+      const unlockedN = achs.filter(a => a.unlocked).length;
+      html += `<div class="rp-sec">
+        <div class="rp-sec-head"><h5>🏆 成就徽章</h5><span>已解锁 ${unlockedN} / ${achs.length} 枚 · 慢慢来，都会亮起来</span></div>
+        <div class="ach-grid">
+          ${achs.map(a => {
+            const pr = Number(a.progress) || 0;
+            const tg = Number(a.target) || 1;
+            const pct = Math.max(4, Math.min(100, Math.round(pr / tg * 100)));
+            return `<div class="ach${a.unlocked ? ' on' : ''}" title="${esc(a.desc)} · ${esc(a.progress_text)}">
+              <span class="ach-ic">${a.icon || '🏅'}</span>
+              <b>${esc(a.name)}</b>
+              <small>${esc(a.unlocked ? a.desc : a.progress_text)}</small>
+              <div class="ach-bar"><i style="width:${pct}%"></i></div>
+            </div>`;
           }).join('')}
         </div>
       </div>`;
@@ -1748,6 +1838,7 @@ function renderPracticeView() {
   left.appendChild(el('div', 'panel-head',
     `<span class="panel-title">${meta.icon} ${esc(navName(metaKey))} · 目录</span>
      <span class="panel-hint">${list.length} ${isP2 ? '张卡片' : '主题'} · ${cats.length} 小类 · ${qTotal} 题</span>
+     ${state.view === 'part1' ? '<button class="rand-btn speed-open" id="speedBtn" type="button" title="60 秒快问快答：随机热身题，看 60 秒能答几道">⚡ 快问快答</button>' : ''}
      <button class="rand-btn" id="randBtn" type="button" title="按当前筛选随机抽一题">随机一题</button>`));
   /* 这个分类是什么、和考试什么关系、怎么计时，一眼看明白 */
   left.appendChild(el('div', 'part-intro',
@@ -1755,6 +1846,8 @@ function renderPracticeView() {
      <p>${esc(meta.tagline)}。${esc(meta.intro)}</p>
      <div class="part-intro-foot"><span>⏱ ${esc(meta.rule)}</span><span>${groups.length} 个大类 · ${cats.length} 个小类</span></div>`));
   const rb = left.querySelector('#randBtn');
+  const sb0 = left.querySelector('#speedBtn');
+  if (sb0) sb0.onclick = () => openSpeedGame();
   if (rb) rb.onclick = () => {
     /* 从当前搜索结果/状态筛选后的列表里抽，而不是无视筛选在全库里抽 */
     if (!shown.length) { toast('当前筛选下没有可抽的题'); return; }
@@ -1911,6 +2004,7 @@ function renderQPanel(topic, st) {
         <button class="btn ghost fav-btn${FAV.has(key) ? ' on' : ''}" id="favBtn" type="button" title="加入重点题收藏">${FAV.has(key) ? '★ 已收藏' : '☆ 收藏'}</button>
         ${saved && hasSample ? '<button class="btn ghost" id="playSampleBtn" type="button" title="朗读参考范文">▶ 听范文</button>' : ''}
         <button class="btn ghost" id="playBtn" type="button" title="${saved ? '朗读我写的答案' : '朗读参考范文'}">${saved ? '▶ 听我的' : '▶ 听示范'}</button>
+        <button class="btn ghost" id="intensiveBtn" type="button" title="把范文拆成一句一句听，可遮住原文练盲听">🎧 精听</button>
         <button class="btn" id="practiceBtn">开始练习</button>
         <button class="btn primary" id="editBtn">${state.editing ? '完成编辑' : '编辑答案'}</button>
       </div>
@@ -2013,6 +2107,13 @@ function renderQPanel(topic, st) {
     if (!read) { toast('这道题暂无参考范文'); return; }
     speak(read, qSampleBtn);
   };
+  const qIntBtn = $('#intensiveBtn', box);
+  if (qIntBtn) qIntBtn.onclick = () => {
+    const sampleText = String(q.a || '').trim();
+    if (sampleText) openIntensiveSheet(topic.name + ' · 第 ' + (qi + 1) + ' 题', sampleText, '示范答案');
+    else if (saved) openIntensiveSheet(topic.name + ' · 我的答案', stripTags(html), '我的答案');
+    else toast('这道题暂无参考范文可以精听，可以先写自己的答案');
+  };
   $('#practiceBtn', box).onclick = () => openPractice({ topic, q, qi, sample: q.a });
   $('#favBtn', box).onclick = () => toggleFavorite(key);
   const histBtn = $('#histOpenBtn', box);
@@ -2094,6 +2195,7 @@ function renderPart2Panel(topic) {
         <button class="btn ghost fav-btn${FAV.has(answerKey(topic.id, 0)) ? ' on' : ''}" id="favBtn" type="button" title="加入重点题收藏">${FAV.has(answerKey(topic.id, 0)) ? '★ 已收藏' : '☆ 收藏'}</button>
         ${saved && hasSample ? '<button class="btn ghost" id="playSampleBtn" type="button" title="朗读参考范文">▶ 听范文</button>' : ''}
         <button class="btn ghost" id="playBtn" type="button" title="${saved ? '朗读我写的答案' : '朗读参考范文'}">${saved ? '▶ 听我的' : '▶ 听示范'}</button>
+        <button class="btn ghost" id="intensiveBtn" type="button" title="把范文拆成一句一句听，可遮住原文练盲听">🎧 精听</button>
         <button class="btn" id="practiceBtn">开始练习</button>
         <button class="btn primary" id="editBtn">${state.editing ? '完成编辑' : '编辑答案'}</button>
       </div>
@@ -2146,6 +2248,13 @@ function renderPart2Panel(topic) {
     const read = stripTags(topic.a).trim();
     if (!read) { toast('这张话题卡暂无参考范文'); return; }
     speak(read, p2SampleBtn);
+  };
+  const p2IntBtn = $('#intensiveBtn', box);
+  if (p2IntBtn) p2IntBtn.onclick = () => {
+    const sampleText = String(topic.a || '').trim();
+    if (sampleText) openIntensiveSheet(navName('part2') + ' · ' + topic.name, sampleText, '示范答案');
+    else if (saved) openIntensiveSheet(navName('part2') + ' · 我的答案', stripTags(html), '我的答案');
+    else toast('这张话题卡暂无参考范文可以精听');
   };
   const pc = $('#clearBtn', box);
   if (pc) {
@@ -2653,7 +2762,7 @@ function renderPracticeModal() {
         </div>` : ''}
         ${p.sample && String(p.sample).trim() ? `
         <div class="report-block">
-          <h4 class="report-h4">示范答案<button class="btn ghost mini read-btn" id="readSampleBtn" type="button" title="朗读示范答案">▶ 朗读范文</button><button class="btn ghost mini read-btn${phraseHas(p.sample) ? ' saved' : ''}" id="saveSampleBtn" type="button" data-phrase="${esc(p.sample)}" title="把这篇范文收进我的表达本">${phraseHas(p.sample) ? '★ 已收藏好句' : '＋ 收进表达本'}</button></h4>
+          <h4 class="report-h4">示范答案<button class="btn ghost mini read-btn" id="readSampleBtn" type="button" title="朗读示范答案">▶ 朗读范文</button><button class="btn ghost mini read-btn" id="intensiveSampleBtn" type="button" title="把范文拆成一句一句听，可遮住原文练盲听">🎧 精听</button><button class="btn ghost mini read-btn${phraseHas(p.sample) ? ' saved' : ''}" id="saveSampleBtn" type="button" data-phrase="${esc(p.sample)}" title="把这篇范文收进我的表达本">${phraseHas(p.sample) ? '★ 已收藏好句' : '＋ 收进表达本'}</button></h4>
           <div class="sample-box">${esc(p.sample)}</div>
         </div>` : ''}
         ${hist.length > 1 ? `
@@ -2685,6 +2794,8 @@ function renderPracticeModal() {
     if (saveRewriteBtn) saveRewriteBtn.onclick = () => { if (r.rewrite) addPhrase(r.rewrite, '复盘改写', saveRewriteBtn); };
     const saveSampleBtn = $('#saveSampleBtn');
     if (saveSampleBtn) saveSampleBtn.onclick = () => { if (p.sample) addPhrase(p.sample, '示范答案', saveSampleBtn); };
+    const intSampleBtn = $('#intensiveSampleBtn');
+    if (intSampleBtn) intSampleBtn.onclick = () => { if (p.sample) openIntensiveSheet((p.topic && p.topic.name) || '示范答案', p.sample, '示范答案'); };
     const focusNextBtn = $('#focusNextBtn');
     if (focusNextBtn) focusNextBtn.onclick = () => {
       const nextIdx = (p.focusIdx || 0) + 1;
@@ -2768,7 +2879,7 @@ function renderPracticeModal() {
         </div>` : ''}
         ${p.sample && String(p.sample).trim() ? `
         <div class="report-block">
-          <h4 class="report-h4">示范答案<button class="btn ghost mini read-btn" id="histReadSampleBtn" type="button" title="朗读示范答案">▶ 朗读范文</button><button class="btn ghost mini read-btn${phraseHas(p.sample) ? ' saved' : ''}" id="histSaveSampleBtn" type="button" data-phrase="${esc(p.sample)}" title="把这篇范文收进我的表达本">${phraseHas(p.sample) ? '★ 已收藏好句' : '＋ 收进表达本'}</button></h4>
+          <h4 class="report-h4">示范答案<button class="btn ghost mini read-btn" id="histReadSampleBtn" type="button" title="朗读示范答案">▶ 朗读范文</button><button class="btn ghost mini read-btn" id="histIntensiveBtn" type="button" title="把范文拆成一句一句听，可遮住原文练盲听">🎧 精听</button><button class="btn ghost mini read-btn${phraseHas(p.sample) ? ' saved' : ''}" id="histSaveSampleBtn" type="button" data-phrase="${esc(p.sample)}" title="把这篇范文收进我的表达本">${phraseHas(p.sample) ? '★ 已收藏好句' : '＋ 收进表达本'}</button></h4>
           <div class="sample-box">${esc(p.sample)}</div>
         </div>` : ''}
         ${d.transcript ? `
@@ -2794,6 +2905,8 @@ function renderPracticeModal() {
     if (hSaveRw) hSaveRw.onclick = () => { if (hr.rewrite) addPhrase(hr.rewrite, '复盘改写', hSaveRw); };
     const hSaveSm = $('#histSaveSampleBtn');
     if (hSaveSm) hSaveSm.onclick = () => { if (p.sample) addPhrase(p.sample, '示范答案', hSaveSm); };
+    const hIntSm = $('#histIntensiveBtn');
+    if (hIntSm) hIntSm.onclick = () => { if (p.sample) openIntensiveSheet((p.topic && p.topic.name) || '示范答案', p.sample, '示范答案'); };
     $('#histBackBtn').onclick = () => {
       releaseHistAudio(p);
       if (p.fromPanel) { closePractice(); return; }
@@ -3832,6 +3945,8 @@ function openMenu() {
     <div class="menu-list">
       <button class="menu-item" data-act="progress" type="button">学习报告<span>四维能力 · 成绩走势 · 待提高</span></button>
       <button class="menu-item" data-act="phrases" type="button">我的表达本<span>收藏的好句 · 点击可朗读</span></button>
+      <button class="menu-item" data-act="song" type="button">🎧 每日一听英文歌<span>每天一首 + 3 个表达</span></button>
+      <button class="menu-item" data-act="speed" type="button">⚡ 60 秒快问快答<span>热身小游戏 · 和自己比数量</span></button>
       <button class="menu-item" data-act="bank" type="button">我的题库<span>导入 / 导出 / 删除</span></button>
       <button class="menu-item" data-act="set" type="button">我的设置<span>导航名字 · 主题 · 考试日期</span></button>
       <button class="menu-item" data-act="ai" type="button">模型与密钥<span>${API.llm ? '已接入' : '还没填 Key'}</span></button>
@@ -3847,6 +3962,8 @@ function openMenu() {
       closeMenu();
       if (act === 'progress') openProgressSheet();
       if (act === 'phrases') openPhrasesSheet();
+      if (act === 'song') openDailySong();
+      if (act === 'speed') openSpeedGame();
       if (act === 'bank') openBank();
       if (act === 'set') openSettings();
       if (act === 'ai') openAI();
@@ -4005,6 +4122,295 @@ function renderPhrasesSheet() {
     setTimeout(() => URL.revokeObjectURL(a.href), 3000);
     toast('表达本已导出为 txt');
   };
+}
+
+/* ---------------- 每日一听英文歌（歌单数据在 web/extras.js 的 SONG_DAILY） ---------------- */
+function dayOfYearNum(d) {
+  return Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(d.getFullYear(), 0, 0)) / 86400000);
+}
+function songIndexForDate(d) {
+  if (typeof SONG_DAILY === 'undefined' || !SONG_DAILY.length) return 0;
+  const n = SONG_DAILY.length;
+  return ((dayOfYearNum(d) % n) + n) % n;
+}
+let songShowing = null;   // 当前卡片显示的歌曲下标；null = 今天推荐的那首
+
+function openDailySong(idx) {
+  stopSpeak(true);
+  if (typeof SONG_DAILY === 'undefined' || !SONG_DAILY.length) { toast('歌单还没准备好'); return; }
+  songShowing = (typeof idx === 'number') ? (((idx % SONG_DAILY.length) + SONG_DAILY.length) % SONG_DAILY.length) : null;
+  renderDailySong();
+}
+
+function renderDailySong() {
+  if (typeof SONG_DAILY === 'undefined' || !SONG_DAILY.length) { toast('歌单还没准备好'); return; }
+  const n = SONG_DAILY.length;
+  const now = new Date();
+  const todayIdx = songIndexForDate(now);
+  const idx = songShowing == null ? todayIdx : songShowing;
+  const s = SONG_DAILY[idx];
+  const isToday = idx === todayIdx;
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const weekLabels = ['一', '二', '三', '四', '五', '六', '日'];
+  const week = weekLabels.map((lb, i) => {
+    const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+    const si = songIndexForDate(d);
+    return { lb, si, song: SONG_DAILY[si], today: d.toDateString() === now.toDateString() };
+  });
+  const html = `
+    <div class="song-hero">
+      <div class="song-disc" aria-hidden="true"><span>♪</span></div>
+      <div class="song-info">
+        <span class="song-kicker">${isToday ? '今日一听 · 英文歌' : '换一首听 · 英文歌'} · 第 ${idx + 1} / ${n} 首</span>
+        <h3>${esc(s.t)}</h3>
+        <p class="song-artist">${esc(s.a)} · ${s.y}</p>
+        <div class="song-tags"><span>${esc(s.mood)}</span><span>${esc(s.level)}</span><span>${esc(s.theme)}</span></div>
+      </div>
+    </div>
+    <div class="song-why"><b>🌟 为什么推荐在备考时听</b><p>${esc(s.why)}</p></div>
+    <div class="song-tip"><b>🎧 今天这样听</b><p>${esc(s.tip)}</p></div>
+    <div class="rp-sec-head song-ph-head"><h5>值得记下的 3 个表达</h5><span>点「▶ 朗读」听发音，点「＋ 收藏」收进我的表达本</span></div>
+    <div class="song-phrases">
+      ${s.phrases.map(([en, zh], i) => {
+        const saved = phraseHas(en);
+        return `<div class="song-ph">
+          <div class="song-ph-tx"><b>${esc(en)}</b><small>${esc(zh)}</small></div>
+          <button class="btn ghost mini sp-play" type="button" data-i="${i}" title="朗读这个表达">▶ 朗读</button>
+          <button class="btn ghost mini sp-save${saved ? ' saved' : ''}" type="button" data-phrase="${esc(en)}" title="收进我的表达本">${saved ? '★ 已收藏' : '＋ 收藏'}</button>
+        </div>`;
+      }).join('')}
+    </div>
+    <div class="song-actions">
+      <button class="btn ghost mini" id="songNextBtn" type="button" title="换一首别的歌">🔁 换一首</button>
+      ${!isToday ? '<button class="btn ghost mini" id="songTodayBtn" type="button" title="回到今天推荐的那首">↩ 回到今日推荐</button>' : ''}
+      <a class="btn ghost mini" href="https://www.youtube.com/results?search_query=${encodeURIComponent(s.search)}" target="_blank" rel="noopener noreferrer" title="在新标签页搜索正版歌曲">🔍 去 YouTube 搜这首歌</a>
+    </div>
+    <div class="song-note">歌曲音频受版权保护，这里只提供学习卡片、不内嵌音频；「朗读」用的是你设置好的浏览器语音合成，不花 token。歌曲信息仅供学习推荐，请到正版平台收听。</div>
+    <div class="song-week">
+      <b>📅 本周歌单</b>
+      <div class="song-week-list">
+        ${week.map(w => `<button class="song-week-chip${w.today ? ' today' : ''}${w.si === idx ? ' on' : ''}" type="button" data-idx="${w.si}" title="周${w.lb}：${esc(w.song.a)} · ${esc(w.song.t)}"><em>周${w.lb}</em><span>${esc(w.song.t)}</span></button>`).join('')}
+      </div>
+    </div>`;
+  const box = sheetShell('🎧 每日一听 · 英文歌', `${isToday ? '今日推荐' : '换一首'} · ${idx + 1}/${n}`, html);
+  if (!box) return;
+  box.querySelectorAll('.sp-play').forEach(btn => {
+    btn.onclick = () => { const pair = s.phrases[Number(btn.dataset.i)]; if (pair) speak(pair[0], btn); };
+  });
+  box.querySelectorAll('.sp-save').forEach(btn => {
+    btn.onclick = async () => {
+      const ok = await addPhrase(btn.dataset.phrase, '每日一听');
+      if (ok) { btn.textContent = '★ 已收藏'; btn.classList.add('saved'); }
+    };
+  });
+  const nextBtn = box.querySelector('#songNextBtn');
+  if (nextBtn) nextBtn.onclick = () => { stopSpeak(true); songShowing = (idx + 1) % n; renderDailySong(); };
+  const todayBtn = box.querySelector('#songTodayBtn');
+  if (todayBtn) todayBtn.onclick = () => { stopSpeak(true); songShowing = null; renderDailySong(); };
+  box.querySelectorAll('.song-week-chip').forEach(ch => {
+    ch.onclick = () => { stopSpeak(true); songShowing = Number(ch.dataset.idx); renderDailySong(); };
+  });
+}
+
+/* ---------------- 逐句精听：把范文 / 示范答案拆成一句一句听，可遮住原文练盲听 ---------------- */
+function splitSentences(text) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const parts = clean.match(/[^.!?]+[.!?]+["”’)]*|[^.!?]+$/g) || [clean];
+  const out = [];
+  parts.forEach(p => {
+    p = p.trim();
+    if (!p) return;
+    if (p.length <= 190) { out.push(p); return; }
+    const bits = p.split(/(?<=[;,])\s+/);
+    let buf = '';
+    bits.forEach(b => {
+      if (buf && (buf + ' ' + b).length > 190) { out.push(buf.trim()); buf = b; }
+      else buf = (buf ? buf + ' ' : '') + b;
+    });
+    if (buf.trim()) out.push(buf.trim());
+  });
+  return out;
+}
+
+function openIntensiveSheet(title, text, source) {
+  stopSpeak(true);
+  const sents = splitSentences(text);
+  if (!sents.length) { toast('这里还没有可以精听的范文'); return; }
+  const sampleText = normPhrase(text).slice(0, 1200);
+  const saved = phraseHas(sampleText);
+  const html = `
+    <p class="ai-lead">把范文拆成 <b>${sents.length}</b> 句，一句一句听、一句一句跟读。打开「遮住原文」后每句先盲听、试着在心里复述或写下关键词，再点「看原文」核对，最后跟着语音语调小声模仿——这就是口语课上常用的精听 + 影子跟读。</p>
+    <div class="int-bar">
+      <button class="btn ghost mini" id="intAllBtn" type="button" title="从头连播整篇范文">▶ 连播全文</button>
+      <button class="btn ghost mini${saved ? ' saved' : ''}" id="intSaveBtn" type="button" data-phrase="${esc(sampleText)}" title="把这篇范文收进我的表达本">${saved ? '★ 已收藏好句' : '＋ 收进表达本'}</button>
+      <label class="int-blind-toggle"><input type="checkbox" id="intBlind"><span>🙈 遮住原文（盲听）</span></label>
+    </div>
+    <div class="int-list" id="intList">
+      ${sents.map((s, i) => `<div class="int-row" data-i="${i}">
+        <span class="int-no">${i + 1}</span>
+        <div class="int-main">
+          <p class="int-text">${esc(s)}</p>
+          <p class="int-mask">已遮住原文 · 先盲听，再点右侧「看原文」核对</p>
+        </div>
+        <div class="int-ops">
+          <button class="btn ghost mini int-play" type="button" data-i="${i}" title="朗读这一句">▶ 听</button>
+          <button class="btn ghost mini int-reveal" type="button" data-i="${i}" title="显示这一句的原文" hidden>看原文</button>
+        </div>
+      </div>`).join('')}
+    </div>
+    <div class="hint" style="margin-top:10px;text-align:left">💡 一句听 2–3 遍就够了：第 1 遍抓大意，第 2 遍记关键词，第 3 遍跟着语音语调小声模仿。朗读用的是你在设置里选好的音色。</div>`;
+  const box = sheetShell('🎧 逐句精听', title || '参考范文', html);
+  if (!box) return;
+  const blindEl = box.querySelector('#intBlind');
+  const listEl = box.querySelector('#intList');
+  const applyBlind = () => {
+    box.querySelectorAll('.int-row').forEach(row => {
+      const rev = row.querySelector('.int-reveal');
+      if (!rev) return;
+      if (!blindEl.checked) { rev.hidden = true; return; }
+      const revealed = row.classList.contains('revealed');
+      rev.hidden = false;
+      rev.textContent = revealed ? '再遮住' : '看原文';
+    });
+  };
+  blindEl.onchange = () => { listEl.classList.toggle('blind', blindEl.checked); applyBlind(); };
+  box.querySelectorAll('.int-play').forEach(btn => {
+    btn.onclick = () => speak(sents[Number(btn.dataset.i)], btn);
+  });
+  box.querySelectorAll('.int-reveal').forEach(btn => {
+    btn.onclick = () => { const row = btn.closest('.int-row'); row.classList.toggle('revealed'); applyBlind(); };
+  });
+  box.querySelector('#intAllBtn').onclick = () => speak(sents.join(' '), box.querySelector('#intAllBtn'));
+  box.querySelector('#intSaveBtn').onclick = () => addPhrase(sampleText, source || '示范答案', box.querySelector('#intSaveBtn'));
+}
+
+/* ---------------- ⚡ 60 秒快问快答：热身小游戏（不录音、不评分，只和自己比数量） ---------------- */
+let speedGame = null;
+function speedBestKey() { return scopedKey('manshuo.speed.best.v1'); }
+function speedBestGet() { try { return Number(localStorage.getItem(speedBestKey())) || 0; } catch (e) { return 0; } }
+function speedBestSet(n) { try { localStorage.setItem(speedBestKey(), String(n)); } catch (e) {} }
+function stopSpeedTimer() {
+  if (speedGame && speedGame.timer) { clearInterval(speedGame.timer); speedGame.timer = null; }
+}
+function speedPool() {
+  const items = [];
+  (PART1 || []).forEach(t => {
+    if (t.part && Number(t.part) !== 1) return;
+    (t.qs || []).forEach((q, qi) => { if (q && q.zh && q.zh.length <= 34) items.push({ topic: t, q, qi }); });
+  });
+  return items;
+}
+function openSpeedGame() {
+  stopSpeak(true);
+  stopSpeedTimer();
+  const pool = speedPool();
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  if (!pool.length) { toast('题库里没有可以快问快答的题'); return; }
+  speedGame = { pool, idx: 0, count: 0, skipped: 0, left: 60, timer: null, running: false, stage: 'intro', best: speedBestGet(), bestBefore: speedBestGet() };
+  renderSpeedGame();
+}
+
+function renderSpeedGame() {
+  const g = speedGame;
+  if (!g) return;
+  if (g.stage === 'intro') {
+    const html = `
+      <p class="ai-lead">60 秒内屏幕会一道道弹出热身快问，<b>大声用 2–3 句回答</b>，说完点「下一题」。不录音、不评分，只和自己比数量——专治「开口前想太多」。</p>
+      <div class="speed-intro">
+        <div class="speed-best"><small>历史最佳</small><b>${g.best ? g.best + ' 题' : '还没玩过'}</b><em>${g.best ? '60 秒内答完的题数' : '第一次玩先定个小目标：5 题'}</em></div>
+        <ul class="speed-rules">
+          <li><b>直接答</b>：先给一句正面回答，再补一个细节或原因。</li>
+          <li><b>别纠结</b>：语法小错先不管，说不下去就换简单词。</li>
+          <li><b>超时也不怕</b>：60 秒到了自动停，随时能再来一局。</li>
+        </ul>
+      </div>
+      <div class="rec-row">
+        <button class="btn primary" id="speedStartBtn" type="button">▶ 开始 60 秒</button>
+        <button class="btn ghost" id="speedCloseBtn" type="button">先不玩</button>
+      </div>`;
+    const box = sheetShell('⚡ 60 秒快问快答', '热身小游戏', html);
+    if (!box) return;
+    box.querySelector('#speedStartBtn').onclick = () => {
+      g.stage = 'running'; g.running = true; g.left = 60; g.count = 0; g.skipped = 0; g.idx = 0;
+      renderSpeedGame();
+    };
+    box.querySelector('#speedCloseBtn').onclick = closeReportSheet;
+    return;
+  }
+  if (g.stage === 'running') {
+    const item = g.pool[g.idx % g.pool.length];
+    const html = `
+      <div class="speed-head">
+        <div class="speed-clock"><b id="speedTime">${Math.max(0, g.left)}</b><small>秒</small></div>
+        <div class="speed-meter"><span>已答 <b id="speedCount">${g.count}</b> 题${g.best ? ' · 最佳 ' + g.best + ' 题' : ''}</span><div class="speed-bar"><i id="speedBarFill" style="width:${Math.max(0, g.left / 60 * 100)}%"></i></div></div>
+      </div>
+      <div class="speed-card">
+        <span class="speed-tag">${PART_META.part1.icon} ${esc(navName('part1'))} · 快问快答</span>
+        <p class="speed-q-zh">${esc(item.q.zh)}</p>
+        <p class="speed-q-en">${esc(item.q.en || '')}</p>
+        <div class="speed-tip">直接回答 + 一个细节 / 原因 / 感受，2–3 句就点「下一题」</div>
+      </div>
+      <div class="rec-row">
+        <button class="btn primary" id="speedNextBtn" type="button">下一题 →</button>
+        <button class="btn ghost" id="speedSkipBtn" type="button" title="跳过这道题，不计入数量">跳过</button>
+        <button class="btn ghost" id="speedStopBtn" type="button">提前结束</button>
+      </div>`;
+    const box = sheetShell('⚡ 60 秒快问快答', '第 ' + (g.idx + 1) + ' 题', html);
+    if (!box) return;
+    box.querySelector('#speedNextBtn').onclick = () => { g.count++; g.idx++; renderSpeedGame(); };
+    box.querySelector('#speedSkipBtn').onclick = () => { g.skipped++; g.idx++; renderSpeedGame(); };
+    box.querySelector('#speedStopBtn').onclick = () => finishSpeedGame();
+    if (!g.timer) {
+      g.timer = setInterval(() => {
+        if (!speedGame || speedGame !== g || !g.running) return;
+        g.left--;
+        const t = document.getElementById('speedTime');
+        const b = document.getElementById('speedBarFill');
+        if (t) t.textContent = String(Math.max(0, g.left));
+        if (b) b.style.width = Math.max(0, g.left / 60 * 100) + '%';
+        if (g.left <= 0) finishSpeedGame();
+      }, 1000);
+    }
+    return;
+  }
+  if (g.stage === 'done') {
+    const isNew = g.count > g.bestBefore && g.count > 0;
+    const html = `
+      <div class="focus-done speed-done">
+        <div class="focus-done-ic">${isNew ? '🏆' : (g.count >= 5 ? '🎉' : '💪')}</div>
+        <h3>${g.skipped >= 3 && g.count === 0 ? '没关系，先开口就是胜利' : '60 秒时间到！'}</h3>
+        <div class="focus-done-stats">
+          <div><small>本题答完</small><b>${g.count} 题</b></div>
+          <div><small>${isNew ? '新纪录' : '历史最佳'}</small><b class="${isNew ? 'up' : ''}">${g.best} 题</b></div>
+          <div><small>跳过</small><b>${g.skipped} 题</b></div>
+        </div>
+        <p class="focus-done-note">${isNew ? '刷新了个人最佳！' : (g.best && g.count < g.best ? `离最佳还差 ${g.best - g.count} 题，下次试试先给一句直接回答再补细节。` : '开口速度就是这样一点点练出来的，明天再来一局。')}</p>
+      </div>
+      <div class="rec-row">
+        <button class="btn primary" id="speedAgainBtn" type="button">🔁 再来一局</button>
+        <button class="btn ghost" id="speedDoneBtn" type="button">完成，回到题目</button>
+      </div>`;
+    const box = sheetShell('⚡ 60 秒快问快答', '时间到', html);
+    if (!box) return;
+    box.querySelector('#speedAgainBtn').onclick = () => openSpeedGame();
+    box.querySelector('#speedDoneBtn').onclick = closeReportSheet;
+  }
+}
+
+function finishSpeedGame() {
+  const g = speedGame;
+  if (!g || g.stage !== 'running') return;
+  stopSpeedTimer();
+  g.running = false;
+  g.stage = 'done';
+  if (g.count > g.best) { g.best = g.count; }
+  speedBestSet(g.best);
+  renderSpeedGame();
+  if (g.count > g.bestBefore && g.count > 0) setTimeout(() => toast(`🏆 60 秒快问快答新纪录：${g.count} 题！`), 300);
 }
 
 /* 跳到某个自建主题（导入成功后 / 列表里点「去练习」），清掉筛选并展开它所在的「更多类别」分组 */
@@ -4260,6 +4666,7 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('#setOpen')) openSettings();
   if (e.target.closest('#bankOpen')) openBank();
   if (e.target.closest('#phrasesOpen')) openPhrasesSheet();
+  if (e.target.closest('#dailySongBtn')) openDailySong();
   if (e.target.closest('#topMenu')) openMenu();
   if (e.target.id === 'setOverlay') closeSettings();
   if (e.target.id === 'bankOverlay') closeBank();
