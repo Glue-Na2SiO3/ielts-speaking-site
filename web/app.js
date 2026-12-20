@@ -1747,10 +1747,37 @@ function renderNotes() {
   const wrap = el('div', 'panel');
   wrap.style.gridColumn = '1 / -1';
 
+  /* v3.46：Part 1/2/3 三个 tab 改为原生 button + tablist/tab 语义；左右方向键 / Home / End 切换并保持焦点，Enter / 空格由按钮原生触发 */
   const tabs = el('div', 'notes-tabs');
-  keys.forEach(k => {
-    const t = el('div', 'tab' + (state.notesTab === k ? ' active' : ''), `${navName(k)} · 答题法则`);
-    t.onclick = () => { state.notesTab = k; render(); savePos(); };
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', '口语要点分类');
+  const activateNotesTab = (k, focusTab) => {
+    state.notesTab = k;
+    render();
+    savePos();
+    if (focusTab) { const ne = document.getElementById('notesTab-' + k); if (ne) { try { ne.focus(); } catch (e) {} } }
+  };
+  keys.forEach((k, idx) => {
+    const active = state.notesTab === k;
+    const t = el('button', 'tab' + (active ? ' active' : ''), `${navName(k)} · 答题法则`);
+    t.type = 'button';
+    t.id = 'notesTab-' + k;
+    t.setAttribute('role', 'tab');
+    t.setAttribute('aria-selected', active ? 'true' : 'false');
+    t.setAttribute('aria-controls', 'notesPanel');
+    t.tabIndex = active ? 0 : -1;
+    t.onclick = () => { if (state.notesTab !== k) activateNotesTab(k, true); };
+    t.onkeydown = (ev) => {
+      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(ev.key)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      let ni = idx;
+      if (ev.key === 'ArrowRight') ni = (idx + 1) % keys.length;
+      else if (ev.key === 'ArrowLeft') ni = (idx - 1 + keys.length) % keys.length;
+      else if (ev.key === 'Home') ni = 0;
+      else if (ev.key === 'End') ni = keys.length - 1;
+      activateNotesTab(keys[ni], true);
+    };
     tabs.appendChild(t);
   });
   const vocabTab = el('button', 'tab vocab-entry', '📚 话题词伙');
@@ -1768,6 +1795,9 @@ function renderNotes() {
   wrap.appendChild(tabs);
 
   const body = el('div', 'notes-body');
+  body.id = 'notesPanel';
+  body.setAttribute('role', 'tabpanel');
+  body.setAttribute('aria-labelledby', 'notesTab-' + state.notesTab);
   body.innerHTML = `
     <h2 class="notes-title">${esc(prettyExam(data.title))}</h2>
     <p class="notes-lead">${esc(data.lead)}</p>
