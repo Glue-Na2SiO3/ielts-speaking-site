@@ -6346,18 +6346,20 @@ function renderDailySong() {
     </div>
     <div class="song-why"><b>🌟 为什么推荐在备考时听</b><p>${esc(s.why)}</p></div>
     <div class="song-tip"><b>🎧 今天这样听</b><p>${esc(s.tip)}</p></div>
-    <div class="rp-sec-head song-ph-head"><h5>值得记下的 3 个表达</h5><span>点「▶ 朗读」听发音，点「＋ 收藏」收进我的表达本</span></div>
+    <div class="rp-sec-head song-ph-head"><h5>值得记下的 3 个表达</h5><span>点「▶ 朗读」听发音，点「复制」复制表达，点「＋ 收藏」收进我的表达本</span></div>
     <div class="song-phrases">
       ${s.phrases.map(([en, zh], i) => {
         const saved = phraseHas(en);
         return `<div class="song-ph">
           <div class="song-ph-tx"><b>${esc(en)}</b><small>${esc(zh)}</small></div>
           <button class="btn ghost mini sp-play" type="button" data-i="${i}" title="朗读这个表达">▶ 朗读</button>
+          <button class="btn ghost mini sp-copy" type="button" data-i="${i}" title="复制这个表达（英文 + 中文）">复制</button>
           <button class="btn ghost mini sp-save${saved ? ' saved' : ''}" type="button" data-phrase="${esc(en)}" title="收进我的表达本">${saved ? '★ 已收藏' : '＋ 收藏'}</button>
         </div>`;
       }).join('')}
     </div>
     <div class="song-actions">
+      <button class="btn ghost mini" id="songCopyAllBtn" type="button" title="把这首歌值得记的 3 个表达一起复制成纯文本">📋 复制 3 个表达</button>
       <button class="btn ghost mini${todayDone ? ' saved' : ''}" id="songDoneBtn" type="button" title="今天听过这首歌就点一下，给本周歌单打个卡">${todayDone ? '✓ 今天听过了' : '○ 今天听过了'}</button>
       <button class="btn ghost mini" id="songNextBtn" type="button" title="换一首别的歌">🔁 换一首</button>
       ${!isToday ? '<button class="btn ghost mini" id="songTodayBtn" type="button" title="回到今天推荐的那首">↩ 回到今日推荐</button>' : ''}
@@ -6376,6 +6378,18 @@ function renderDailySong() {
   box.querySelectorAll('.sp-play').forEach(btn => {
     btn.onclick = () => { const pair = s.phrases[Number(btn.dataset.i)]; if (pair) speak(pair[0], btn); };
   });
+  /* v3.47：每日一听 3 个表达逐个复制 / 一键复制 3 条 */
+  box.querySelectorAll('.sp-copy').forEach(btn => {
+    btn.onclick = () => {
+      const pair = s.phrases[Number(btn.dataset.i)];
+      if (pair) copyPlainText(pair[0] + ' — ' + pair[1], '已复制这个表达');
+    };
+  });
+  const songCopyAllBtn = box.querySelector('#songCopyAllBtn');
+  if (songCopyAllBtn) songCopyAllBtn.onclick = () => {
+    const text = [`🎧 ${s.t} — ${s.a}`, '', ...s.phrases.map(([en, zh], i) => `${i + 1}. ${en} —— ${zh}`)].join('\n');
+    copyPlainText(text, '已复制这首歌的 3 个表达');
+  };
   box.querySelectorAll('.sp-save').forEach(btn => {
     btn.onclick = async () => {
       const ok = await addPhrase(btn.dataset.phrase, '每日一听');
