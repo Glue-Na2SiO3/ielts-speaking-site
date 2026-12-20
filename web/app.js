@@ -6876,7 +6876,10 @@ function renderVocabSheet() {
     </div>
     <div class="vocab-head">
       <div><b>${pack.icon || '📚'} ${esc(pack.name)}</b><small>${esc(pack.tag || 'Part 1 / 2 / 3')} · ${(pack.items || []).length} 个表达</small></div>
-      <span>点「▶ 词伙 / ▶ 例句」听发音</span>
+      <div class="vocab-head-ops" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span style="font-size:10px;color:var(--ink-3);letter-spacing:.02em">点「▶ 词伙 / ▶ 例句」听发音</span>
+        <button class="btn ghost mini" id="vocabCopyGroupBtn" type="button" title="把当前话题的 8 个词伙（英文 / 中文 / 例句）一起复制成纯文本">📋 复制本组</button>
+      </div>
     </div>
     <div class="vocab-list">
       ${(pack.items || []).map(([en, zh, ex], i) => {
@@ -6901,6 +6904,17 @@ function renderVocabSheet() {
   box.querySelectorAll('.vocab-pack').forEach(btn => {
     btn.onclick = () => { stopSpeak(true); vocabPackIdx = Number(btn.dataset.i) || 0; renderVocabSheet(); };
   });
+  /* v3.49：把当前话题的 8 个词伙（英文 — 中文 + 例句）一起复制成纯文本 */
+  const vocabCopyGroupBtn = box.querySelector('#vocabCopyGroupBtn');
+  if (vocabCopyGroupBtn) vocabCopyGroupBtn.onclick = () => {
+    const items = Array.isArray(pack.items) ? pack.items : [];
+    const lines = [`【慢慢说 · 话题词伙】${pack.name}（${pack.tag || 'Part 1 / 2 / 3'}）`, ''];
+    items.forEach(([en, zh, ex], i) => {
+      lines.push(`${i + 1}. ${en} — ${zh}`);
+      if (ex) lines.push(`   例句：${ex}`);
+    });
+    copyPlainText(lines.join('\n'), `已复制本组 ${items.length} 个词伙`);
+  };
   box.querySelectorAll('.vp-play').forEach(btn => {
     btn.onclick = () => {
       const it = pack.items[Number(btn.dataset.i)];
