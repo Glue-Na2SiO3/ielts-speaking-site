@@ -2982,6 +2982,45 @@ function openExamSummary(p) {
   renderPracticeModal();
 }
 
+/* v3.48：把模考小结（当前完成面板的 examSummary 或已保存的模考记录）拼成纯文本，供「复制小结」 */
+function buildMockSummaryText(s) {
+  const src = s || {};
+  const items = Array.isArray(src.items) ? src.items : [];
+  const avg = src.avg != null && isFinite(Number(src.avg)) ? Number(src.avg).toFixed(1) : '—';
+  const pa = src.part_avg || src.partAvg || {};
+  const partVal = pt => {
+    const raw = pa[String(pt)] != null ? pa[String(pt)] : pa[pt];
+    return raw != null && isFinite(Number(raw)) ? Number(raw) : null;
+  };
+  const partTxt = pt => { const v = partVal(pt); return v != null ? v.toFixed(1) : '—'; };
+  const lines = [
+    '【慢慢说 · 全真模考小结】',
+    `平均分：${avg} / 9`,
+    `完成题目：${Number(src.done) || 0}/${Number(src.total) || items.length}`,
+  ];
+  if (src.created_at) lines.push(`时间：${mockDateLabel(src.created_at)}`);
+  lines.push('', '三部分表现：');
+  [1, 2, 3].forEach(pt => lines.push(`  ${navName('part' + pt)}（Part ${pt}）：${partTxt(pt)} / 9`));
+  const scored = [1, 2, 3].filter(pt => partVal(pt) != null).sort((a, b) => partVal(a) - partVal(b));
+  if (scored.length) {
+    lines.push(`  最弱项：${navName('part' + scored[0])}；最高项：${navName('part' + scored[scored.length - 1])}`);
+  }
+  lines.push('', '逐题得分：');
+  let p1n = 0, p3n = 0;
+  items.forEach((x, i) => {
+    const pt = Number(x.part) === 2 ? 2 : Number(x.part) === 3 ? 3 : 1;
+    let label;
+    if (pt === 2) label = '话题卡独白';
+    else if (pt === 1) { p1n++; label = `第 ${p1n} 题`; }
+    else { p3n++; label = `第 ${p3n} 题`; }
+    const b = questionBrief(x.qid);
+    const qtxt = b ? `${b.topic} · ${b.ask}` : String(x.qid || '题目');
+    lines.push(`  ${i + 1}. [${navName('part' + pt)} · ${label}] ${qtxt} —— ${x.total != null && isFinite(Number(x.total)) ? Number(x.total).toFixed(1) : '—'} 分`);
+  });
+  if (!items.length) lines.push('  （这条记录没有逐题明细）');
+  return lines.join('\n') + '\n';
+}
+
 function renderExamDoneModal(p, m) {
   const s = p.examSummary || { items: [], avg: null, partAvg: {}, total: 0, done: 0, weakestPart: null, bestPart: null };
   const avg = s.avg != null ? s.avg.toFixed(1) : '—';
@@ -3039,6 +3078,7 @@ function renderExamDoneModal(p, m) {
       <div class="focus-done-list">${rows}</div>
       <div class="rec-row">
         <button class="btn primary" id="examReportBtn" type="button">📊 查看学习报告</button>
+        <button class="btn ghost" id="examCopyBtn" type="button" title="把这次模考小结（平均分 / 三部分 / 逐题得分）复制成纯文本">📋 复制模考小结</button>
         <button class="btn ghost" id="examHistoryBtn" type="button">📜 历次模考</button>
         <button class="btn ghost" id="examAgainBtn" type="button">🎓 再考一套</button>
         <button class="btn ghost" id="examCloseBtn" type="button">完成，回到题目</button>
@@ -3047,6 +3087,8 @@ function renderExamDoneModal(p, m) {
     </div>`;
   $('#mClose').onclick = closePractice;
   $('#examCloseBtn').onclick = closePractice;
+  const examCopyBtn = document.getElementById('examCopyBtn');
+  if (examCopyBtn) examCopyBtn.onclick = () => copyPlainText(buildMockSummaryText(s), '已复制模考小结');
   $('#examReportBtn').onclick = () => { closePractice(); openProgressSheet(); };
   $('#examHistoryBtn').onclick = () => { closePractice(); openMocksSheet(); };
   $('#examAgainBtn').onclick = () => { closePractice(); startMockExam(); };
@@ -3250,12 +3292,15 @@ function openMockDetail(m, offline) {
     ${rows ? `<div class="focus-done-list">${rows}</div>` : '<div class="sheet-empty"><b>这条记录没有逐题明细</b></div>'}
     <div class="rec-row">
       <button class="btn primary" id="mockAgainBtn" type="button">🎓 再考一套</button>
+      <button class="btn ghost" id="mockCopyBtn" type="button" title="把这次模考小结（平均分 / 三部分 / 逐题得分）复制成纯文本">📋 复制小结</button>
       <button class="btn ghost" id="mockDelBtn" type="button">删除这条记录</button>
     </div>`;
   const box = sheetShell('🎓 模考详情', avg + ' 分', html);
   if (!box) return;
   box.querySelector('#mockBackListBtn').onclick = () => openMocksSheet();
   box.querySelector('#mockAgainBtn').onclick = () => { closeReportSheet(); startMockExam(); };
+  const mockCopyBtn = box.querySelector('#mockCopyBtn');
+  if (mockCopyBtn) mockCopyBtn.onclick = () => copyPlainText(buildMockSummaryText(m), '已复制模考小结');
   box.querySelectorAll('.tl-row[data-qid]').forEach(btn => {
     btn.onclick = () => { if (jumpToQuestion(btn.dataset.qid)) { closeReportSheet(); toast('已定位到这道题，可以回看复盘再练一遍'); } };
   });
