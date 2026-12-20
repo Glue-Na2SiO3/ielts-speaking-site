@@ -1836,7 +1836,16 @@ function renderExpressions() {
     g.items.forEach(p => {
       const it = el('div', 'exp-item exp-line');
       const tx = el('span', 'exp-txt', esc(p));
-      tx.onclick = () => speak(p, it);
+      /* v3.45：句子本身可键盘聚焦（Tab），Enter / 空格朗读，不干扰行内复制 / 收藏按钮 */
+      tx.setAttribute('role', 'button');
+      tx.tabIndex = 0;
+      tx.title = '点一下或按回车 / 空格朗读';
+      tx.setAttribute('aria-label', '朗读句型：' + p);
+      const expSpeak = () => speak(p, it);
+      tx.onclick = expSpeak;
+      tx.onkeydown = (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); expSpeak(); }
+      };
       const saved = phraseHas(p);
       const cp = el('button', 'exp-save exp-copy', '复制');
       cp.type = 'button';
@@ -6180,8 +6189,17 @@ function renderPhrasesSheet() {
     const playBtn = row.querySelector('.ph-play');
     const copyBtn = row.querySelector('.ph-copy');
     const delBtn = row.querySelector('.ph-del');
-    textEl.onclick = () => speak(ph.text, playBtn);
-    playBtn.onclick = () => speak(ph.text, playBtn);
+    /* v3.45：点句子朗读也支持键盘（Tab 聚焦 + Enter / 空格） */
+    textEl.setAttribute('role', 'button');
+    textEl.tabIndex = 0;
+    textEl.title = '点一下或按回车 / 空格朗读';
+    textEl.setAttribute('aria-label', '朗读：' + ph.text);
+    const speakRow = () => speak(ph.text, playBtn);
+    textEl.onclick = speakRow;
+    textEl.onkeydown = (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); speakRow(); }
+    };
+    playBtn.onclick = speakRow;
     if (copyBtn) copyBtn.onclick = (ev) => { ev.stopPropagation(); copyPlainText(ph.text, '已复制这句表达'); };
     delBtn.onclick = async () => {
       if (armed !== ph.id) {

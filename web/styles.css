@@ -1772,3 +1772,6 @@ html[data-theme="dusk"]{
 /* ---------- v3.37 高分表达「复制」按钮 ---------- */
 .exp-copy{width:auto;min-width:22px;padding:0 7px;border-radius:999px;font-size:10px;letter-spacing:.02em;opacity:.78;}
 .exp-line:hover .exp-copy,.exp-copy:focus-visible{opacity:1;}
+
+/* ---------- v3.45 可点击句子键盘焦点环 ---------- */
+.ph-text:focus-visible,.exp-txt:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:5px;}
