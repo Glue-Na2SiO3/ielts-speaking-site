@@ -5244,7 +5244,7 @@ async function exportAllAnswers() {
   const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `我的口语答案-${ME ? ME.name + '-' : ''}${new Date().toISOString().slice(0, 10)}.txt`;
+  a.download = `我的口语答案-${ME ? ME.name + '-' : ''}${localDateKey()}.txt`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
   toast('已导出全部答案');
@@ -5846,7 +5846,7 @@ function renderSettings() {
     try {
       const d = API.on ? await apiGet('/api/backup') : { answers: store.answers, profile: PROF };
       d.owner = ME ? ME.name : '';
-      downloadJSON(d, `慢慢说-备份-${ME ? ME.name + '-' : ''}${new Date().toISOString().slice(0, 10)}.json`);
+      downloadJSON(d, `慢慢说-备份-${ME ? ME.name + '-' : ''}${localDateKey()}.json`);
       status('已导出备份（含历史复盘）', 'ok');
     } catch (e) { status('导出失败：' + e.message, 'err'); }
   };
