@@ -5721,8 +5721,16 @@ function renderSettings() {
   const scHelpBtn = $s('setShortcutsBtn');
   if (scHelpBtn) scHelpBtn.onclick = () => { closeSettings(); openShortcutHelp(); };
   $s('navReset').onclick = () => {
-    box.querySelectorAll('[data-nav]').forEach(inp => { inp.value = ''; });
-    status('已清空自定义名字，点「保存设置」生效', '');
+    /* v3.52：把 5 个导航名字输入框都填回默认名（保存时与默认名相同的不会写入 nav_names），并 toast 提醒要点保存 */
+    const navInputs = Array.from(box.querySelectorAll('[data-nav]'));
+    const hadCustom = navInputs.some(inp => {
+      const v = (inp.value || '').replace(/\s+/g, ' ').trim();
+      return !!v && v !== defaultNavTitle(inp.dataset.nav);
+    });
+    navInputs.forEach(inp => { inp.value = defaultNavTitle(inp.dataset.nav); });
+    const msg = hadCustom ? '已恢复默认导航名字，点「保存设置」生效' : '当前已经是默认导航名字，点「保存设置」生效';
+    status(msg, '');
+    toast(msg);
   };
   box.querySelectorAll('input[name="themePick"]').forEach(r => {
     r.addEventListener('change', () => { if (r.checked) document.documentElement.dataset.theme = r.value; });
