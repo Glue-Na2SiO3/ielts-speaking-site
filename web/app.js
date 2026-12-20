@@ -1717,6 +1717,29 @@ function maybeAutoPlaySample() {
 }
 
 /* ---------------- 口语要点 ---------------- */
+/* v3.43：把当前「口语要点」页的标题 / 导语 / 关键词 / 所有小节（标题、说明、表格、对照列表）拼成纯文本，供一键复制 */
+function buildNotesText(k) {
+  const key = k || state.notesTab;
+  const d = NOTES[key];
+  if (!d) return '';
+  const lines = [`【慢慢说 · 口语要点】${navName(key)}`, '', prettyExam(d.title || '')];
+  if (d.lead) lines.push(d.lead);
+  if (Array.isArray(d.chips) && d.chips.length) lines.push('关键词：' + d.chips.join(' / '));
+  lines.push('');
+  (Array.isArray(d.blocks) ? d.blocks : []).forEach(b => {
+    if (b.h) lines.push('## ' + b.h);
+    if (b.sub) lines.push('### ' + b.sub);
+    if (b.note) lines.push(b.note);
+    if (b.table && Array.isArray(b.table.head)) {
+      lines.push(b.table.head.join(' | '));
+      (b.table.rows || []).forEach(r => lines.push((r || []).join(' | ')));
+    }
+    if (Array.isArray(b.list)) b.list.forEach(([kk, vv]) => lines.push(`- ${kk}：${vv}`));
+    lines.push('');
+  });
+  return lines.join('\n').trim() + '\n';
+}
+
 function renderNotes() {
   const keys = ['part1', 'part2', 'part3'];
   const data = NOTES[state.notesTab];
@@ -1735,6 +1758,13 @@ function renderNotes() {
   vocabTab.title = '按口语高频话题整理的地道词伙与例句';
   vocabTab.onclick = () => openVocabSheet();
   tabs.appendChild(vocabTab);
+  const copyNotesBtn = el('button', 'tab vocab-entry', '📋 复制全部要点');
+  copyNotesBtn.type = 'button';
+  copyNotesBtn.id = 'notesCopyBtn';
+  copyNotesBtn.title = '把当前这一页的答题要点（含表格与中英对照）复制成纯文本';
+  copyNotesBtn.setAttribute('aria-label', '复制当前页全部口语要点');
+  copyNotesBtn.onclick = () => copyPlainText(buildNotesText(state.notesTab), `已复制「${navName(state.notesTab)}」全部要点`);
+  tabs.appendChild(copyNotesBtn);
   wrap.appendChild(tabs);
 
   const body = el('div', 'notes-body');
