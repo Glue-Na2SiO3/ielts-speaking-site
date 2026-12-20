@@ -5927,6 +5927,11 @@ function openMenu() {
       <button class="modal-close" id="menuClose" type="button" aria-label="关闭">×</button>
     </div>
     <div class="menu-list">
+      <button class="menu-item" data-act="nav:notes" type="button">📝 ${esc(navName('notes'))}<span>答题法则 · 英文示例</span></button>
+      <button class="menu-item" data-act="nav:part1" type="button">☕ ${esc(navName('part1'))}<span>Part 1 · 第 1 关 · 日常快问快答</span></button>
+      <button class="menu-item" data-act="nav:part2" type="button">🎴 ${esc(navName('part2'))}<span>Part 2 · 第 2 关 · 抽卡独白 2 分钟</span></button>
+      <button class="menu-item" data-act="nav:part3" type="button">💬 ${esc(navName('part3'))}<span>Part 3 · 第 3 关 · 顺着话题谈观点</span></button>
+      <button class="menu-item" data-act="nav:exp" type="button">✨ ${esc(navName('exp'))}<span>44 条句型 · 可朗读 / 复制 / 收藏</span></button>
       <button class="menu-item" data-act="progress" type="button">学习报告<span>四维能力 · 成绩走势 · 待提高</span></button>
       <button class="menu-item" data-act="phrases" type="button">我的表达本<span>收藏的好句 · 点击可朗读</span></button>
       <button class="menu-item" data-act="song" type="button">🎧 每日一听英文歌<span>每天一首 + 3 个表达</span></button>
@@ -5948,6 +5953,17 @@ function openMenu() {
     b.onclick = () => {
       const act = b.dataset.act;
       closeMenu();
+      if (act.startsWith('nav:')) {
+        const v = act.slice(4);
+        if (['notes', 'part1', 'part2', 'part3', 'exp'].includes(v)) {
+          state.view = v;
+          state.editing = false;
+          render();
+          savePos();
+          try { window.scrollTo(0, 0); } catch (e) {}
+        }
+        return;
+      }
       if (act === 'progress') openProgressSheet();
       if (act === 'phrases') openPhrasesSheet();
       if (act === 'song') openDailySong();
