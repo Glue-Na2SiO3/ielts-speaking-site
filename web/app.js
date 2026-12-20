@@ -5986,11 +5986,19 @@ async function refreshPhrases() {
 const PHRASE_SRC_LABEL = { '复盘改写': '复盘 · 改写', '示范答案': '示范答案', '高分表达': '高分表达', '话题词伙': '话题 · 词伙', '每日一听': '每日一听', '手动收藏': '手动添加' };
 let phQuery = '';
 let phSource = 'all';
+let phSort = 'new';   // v3.42：new 最新收藏在前 / old 最早收藏在前 / source 按来源分组
 function fmtPhraseWhen(iso) {
   if (!iso) return '';
   const d = new Date(iso);
   if (isNaN(d)) return '';
   return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+}
+function phraseTimeMs(p) {
+  const t = Date.parse((p && p.created_at) || '');
+  return Number.isFinite(t) ? t : 0;
+}
+function phraseSortLabel(s) {
+  return s === 'old' ? '最早收藏在前' : s === 'source' ? '按来源分组' : '最新收藏在前';
 }
 function openPhrasesSheet() {
   stopSpeak(true);
@@ -6004,10 +6012,19 @@ function openPhrasesSheet() {
   }
 }
 function renderPhrasesSheet() {
-  const list = PHRASE_BOOK.slice();
-  const q = phQuery.trim().toLowerCase();
+  const rawList = PHRASE_BOOK.slice();
   const srcLabel = s => PHRASE_SRC_LABEL[s] || s || '收藏';
-  const srcs = Array.from(new Set(list.map(p => p.source || '').filter(Boolean)));
+  const idNum = x => { const n = Number(x && x.id); return Number.isFinite(n) ? n : 0; };
+  const sortLabel = phraseSortLabel(phSort);
+  const list = rawList.slice().sort((a, b) => {
+    if (phSort === 'old') return (phraseTimeMs(a) - phraseTimeMs(b)) || (idNum(a) - idNum(b));
+    if (phSort === 'source') {
+      return srcLabel(a.source).localeCompare(srcLabel(b.source), 'zh-CN') || (phraseTimeMs(b) - phraseTimeMs(a)) || (idNum(b) - idNum(a));
+    }
+    return (phraseTimeMs(b) - phraseTimeMs(a)) || (idNum(b) - idNum(a));
+  });
+  const q = phQuery.trim().toLowerCase();
+  const srcs = Array.from(new Set(rawList.map(p => p.source || '').filter(Boolean)));
   if (phSource !== 'all' && !srcs.includes(phSource)) phSource = 'all';
   const shown = list.filter(p => (phSource === 'all' || (p.source || '') === phSource)
     && (!q || (String(p.text || '') + ' ' + srcLabel(p.source)).toLowerCase().includes(q)));
@@ -6020,12 +6037,17 @@ function renderPhrasesSheet() {
       <button class="btn primary mini" id="phAddBtn" type="button">＋ 收藏</button>
     </div>
     ${list.length ? `
-    <div class="ph-tools"><span>${filtering ? `筛选出 <b>${shown.length}</b> / ${list.length} 句` : `共 <b>${list.length}</b> 句`} · 点句子就能听</span><button class="btn ghost mini" id="phExport" type="button">↓ 导出 .txt</button></div>
+    <div class="ph-tools"><span>${filtering ? `筛选出 <b>${shown.length}</b> / ${list.length} 句` : `共 <b>${list.length}</b> 句`} · 排序：${esc(sortLabel)} · 点句子就能听</span><button class="btn ghost mini" id="phExport" type="button" title="按当前搜索、来源筛选和排序导出 .txt">↓ 导出 .txt</button></div>
     <div class="ph-filter">
       <input id="phSearch" type="search" value="${esc(phQuery)}" placeholder="搜索句子或中文意思…" autocomplete="off" aria-label="搜索表达本">
       <select id="phSourceSel" aria-label="按来源筛选">
         <option value="all" ${phSource === 'all' ? 'selected' : ''}>全部来源（${list.length}）</option>
         ${srcs.map(s => `<option value="${esc(s)}" ${phSource === s ? 'selected' : ''}>${esc(srcLabel(s))}（${list.filter(p => (p.source || '') === s).length}）</option>`).join('')}
+      </select>
+      <select id="phSortSel" aria-label="表达本排序方式" title="调整表达本排序（搜索、来源筛选和导出都会按当前排序）">
+        <option value="new" ${phSort === 'new' ? 'selected' : ''}>最新收藏在前</option>
+        <option value="old" ${phSort === 'old' ? 'selected' : ''}>最早收藏在前</option>
+        <option value="source" ${phSort === 'source' ? 'selected' : ''}>按来源分组</option>
       </select>
       ${filtering ? '<button class="btn ghost mini" id="phClear" type="button" title="清空搜索和来源筛选">清空筛选</button>' : ''}
     </div>
@@ -6076,6 +6098,8 @@ function renderPhrasesSheet() {
   }
   const srcSel = box.querySelector('#phSourceSel');
   if (srcSel) srcSel.onchange = () => { phSource = srcSel.value || 'all'; renderPhrasesSheet(); };
+  const sortSel = box.querySelector('#phSortSel');
+  if (sortSel) sortSel.onchange = () => { phSort = sortSel.value || 'new'; renderPhrasesSheet(); };
   box.querySelectorAll('#phClear, #phResetFilter').forEach(btn => {
     btn.onclick = () => { phQuery = ''; phSource = 'all'; renderPhrasesSheet(); };
   });
@@ -6135,7 +6159,7 @@ function renderPhrasesSheet() {
   });
   const ex = box.querySelector('#phExport');
   if (ex) ex.onclick = () => {
-    const lines = ['【慢慢说 · 我的表达本】', filtering ? `筛选 ${shown.length} 句（共 ${PHRASE_BOOK.length} 句） · 导出于 ${new Date().toLocaleString('zh-CN', { hour12: false })}` : `共 ${PHRASE_BOOK.length} 句 · 导出于 ${new Date().toLocaleString('zh-CN', { hour12: false })}`, ''];
+    const lines = ['【慢慢说 · 我的表达本】', (filtering ? `筛选 ${shown.length} 句（共 ${PHRASE_BOOK.length} 句）` : `共 ${PHRASE_BOOK.length} 句`) + ` · 排序：${sortLabel} · 导出于 ${new Date().toLocaleString('zh-CN', { hour12: false })}`, ''];
     shown.forEach((p, i) => {
       lines.push(`${i + 1}. ${p.text}`);
       const meta = [PHRASE_SRC_LABEL[p.source] || p.source || '', fmtPhraseWhen(p.created_at)].filter(Boolean).join(' · ');
@@ -6145,10 +6169,10 @@ function renderPhrasesSheet() {
     const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `慢慢说-我的表达本-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.download = `慢慢说-我的表达本-${localDateKey()}.txt`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-    toast('表达本已导出为 txt');
+    toast(`表达本已导出为 txt（${sortLabel}）`);
   };
 }
 
